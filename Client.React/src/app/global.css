@@ -15,6 +15,16 @@
   --safe-inset-right: env(safe-area-inset-right);
 }
 
+/* useSafeAreaRefresh (src/utils/useSafeAreaRefresh.ts) puts this on <html> for one forced layout
+   when the installed app resumes: the same insets written differently, so every value built on
+   them is recomputed and iOS re-reads env(). Keep in step with the four variables above. */
+:root.safe-area-refresh {
+  --safe-inset-top: calc(env(safe-area-inset-top) + 0px);
+  --safe-inset-bottom: calc(env(safe-area-inset-bottom) + 0px);
+  --safe-inset-left: calc(env(safe-area-inset-left) + 0px);
+  --safe-inset-right: calc(env(safe-area-inset-right) + 0px);
+}
+
 [data-theme='dark'] {
   /* Mirrors theme.ts's palette.background.paper (dark). */
   --paper: #1a2440;

@@ -1,59 +1,61 @@
 import { renderHook } from '@testing-library/react';
-import { useSafeAreaRefresh } from '../utils/useSafeAreaRefresh';
+import { SAFE_AREA_REFRESH_CLASS, useSafeAreaRefresh } from '../utils/useSafeAreaRefresh';
+
+// Wiring only — jsdom applies no CSS. The rules (page never hidden, insets actually change,
+// nothing left behind) are asserted in a real browser by e2e/resumeRefresh.spec.ts.
 
 function setVisibilityState(state: DocumentVisibilityState) {
   Object.defineProperty(document, 'visibilityState', { value: state, configurable: true });
 }
 
+/** Records class changes on <html> and layout reads (offsetHeight) in the order they happen. */
+function recordRefresh(): { events: string[]; restore: () => void } {
+  const root = document.documentElement;
+  const events: string[] = [];
+  const add = vi.spyOn(root.classList, 'add').mockImplementation((...names) => { events.push(`add ${names.join(' ')}`); });
+  const remove = vi.spyOn(root.classList, 'remove').mockImplementation((...names) => { events.push(`remove ${names.join(' ')}`); });
+  const offsetHeight = vi.spyOn(root, 'offsetHeight', 'get').mockImplementation(() => { events.push('layout'); return 0; });
+  return { events, restore: () => { add.mockRestore(); remove.mockRestore(); offsetHeight.mockRestore(); } };
+}
+
 describe('useSafeAreaRefresh', () => {
   afterEach(() => {
     setVisibilityState('visible');
-    document.documentElement.style.display = '';
+    document.documentElement.className = '';
+    document.documentElement.removeAttribute('style');
   });
 
-  it('forces a reflow (display toggled off, then restored) when the document becomes visible', () => {
+  it('applies the refresh class, forces layout while it is applied, then removes it', () => {
+    setVisibilityState('visible');
+    renderHook(() => useSafeAreaRefresh());
+    const { events, restore } = recordRefresh();
+    try {
+      document.dispatchEvent(new Event('visibilitychange'));
+      expect(events).toEqual([`add ${SAFE_AREA_REFRESH_CLASS}`, 'layout', `remove ${SAFE_AREA_REFRESH_CLASS}`]);
+    } finally {
+      restore();
+    }
+  });
+
+  it('never touches inline styles on <html> (the old display:none toggle blanked the iOS app)', () => {
     setVisibilityState('visible');
     renderHook(() => useSafeAreaRefresh());
 
-    const seen: string[] = [];
-    const originalDescriptor = Object.getOwnPropertyDescriptor(document.documentElement.style, 'display')
-      ?? Object.getOwnPropertyDescriptor(CSSStyleDeclaration.prototype, 'display');
-    let current = '';
-    Object.defineProperty(document.documentElement.style, 'display', {
-      configurable: true,
-      get: () => current,
-      set: (value: string) => { current = value; seen.push(value); },
-    });
-
     document.dispatchEvent(new Event('visibilitychange'));
 
-    expect(seen).toEqual(['none', '']);
-
-    if (originalDescriptor) {
-      Object.defineProperty(document.documentElement.style, 'display', originalDescriptor);
-    }
+    expect(document.documentElement.getAttribute('style')).toBeNull();
+    expect(document.documentElement.classList.contains(SAFE_AREA_REFRESH_CLASS)).toBe(false);
   });
 
   it('does nothing when the document is not visible', () => {
     setVisibilityState('hidden');
     renderHook(() => useSafeAreaRefresh());
-
-    const seen: string[] = [];
-    const originalDescriptor = Object.getOwnPropertyDescriptor(document.documentElement.style, 'display')
-      ?? Object.getOwnPropertyDescriptor(CSSStyleDeclaration.prototype, 'display');
-    let current = '';
-    Object.defineProperty(document.documentElement.style, 'display', {
-      configurable: true,
-      get: () => current,
-      set: (value: string) => { current = value; seen.push(value); },
-    });
-
-    document.dispatchEvent(new Event('visibilitychange'));
-
-    expect(seen).toEqual([]);
-
-    if (originalDescriptor) {
-      Object.defineProperty(document.documentElement.style, 'display', originalDescriptor);
+    const { events, restore } = recordRefresh();
+    try {
+      document.dispatchEvent(new Event('visibilitychange'));
+      expect(events).toEqual([]);
+    } finally {
+      restore();
     }
   });
 

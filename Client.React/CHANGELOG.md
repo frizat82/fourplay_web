@@ -4,6 +4,9 @@ Notable changes to IV League, most recent first. For admins — see the version 
 
 Format: `## ` release headings and single-line `- ` bullets only — no bold, links, or multi-line/nested bullets. The admin Changelog page renders this with a small hand-rolled parser (`parseChangelog.ts`), not a full Markdown engine; anything outside this subset renders as literal syntax instead of being formatted. A test guards this file against drifting outside the subset.
 
+## 2026-11-15
+- Fixed the home-screen app sometimes going to a plain white page when reopened from the background — the resume fix for the top bar sliding under the Dynamic Island no longer hides the whole page to do it
+
 ## 2026-11-13
 - CFB rankings: a team that drops out of the AP Top 25 no longer keeps its old rank on its upcoming games (Northwestern was still showing #20 next to Ohio State, the real #20).
 
