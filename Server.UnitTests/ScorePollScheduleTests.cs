@@ -96,6 +96,24 @@ public class ScorePollScheduleTests {
         Assert.Equal(2 * EspnPollCadence.FastPollInterval, schedule.NextInterval(scores, time.GetUtcNow()));
     }
 
+    // ESPN refusing us (403) is said plainly in the outage alert, not as a generic failed request.
+    [Fact]
+    public async Task AnOutageFromA403_SaysESPNRefusedUs() {
+        var notifier = Substitute.For<IJobFailureNotifier>();
+        var schedule = new ScorePollSchedule("NFL live scores", notifier);
+        Task Refused(TimeSpan at) => schedule.PollAsync(() => {
+            EspnDayCache.ReportStatus(System.Net.HttpStatusCode.Forbidden);
+            return Task.FromResult(new ScorePollSchedule.Outcome(null, [], ExpectedGames: true));
+        }, Now + at);
+
+        await Refused(TimeSpan.Zero);
+        await Refused(TimeSpan.FromMinutes(10));
+
+        var message = (string)notifier.ReceivedCalls().Single().GetArguments()[2]!;
+        Assert.Contains("ESPN refused our requests (HTTP 403)", message);
+        Assert.DoesNotContain("an ESPN scoreboard request failed", message);
+    }
+
     private static Task FailAt(ScorePollSchedule schedule, TimeSpan at, string error) =>
         Assert.ThrowsAsync<HttpRequestException>(() => schedule.PollAsync(() => throw new HttpRequestException(error), Now + at));
 

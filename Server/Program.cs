@@ -58,21 +58,20 @@ builder.Services.AddTransient<IEmailSender<ApplicationUser>, GoogleEmailSender>(
 // not a stable integration — it can stop working without notice at any time, since it's
 // leaning on an access-control gap rather than a sanctioned API contract. Tracked as a real
 // follow-up: move off this endpoint onto a licensed sports-data provider.
-const string espnUserAgent = "curl/8.14.1";
+//
+// 2026-12-02 ~17:59 UTC: site.api.espn.com started answering every request from our Railway server
+// with 403 (Akamai), with no deploy on our side; the curl User-Agent no longer helps. From other
+// networks the identical request (and any User-Agent, even none) still got 200, so the block is on
+// Railway's egress, not on the request (verified 2026-12-03 from two non-Railway networks; not
+// verifiable from inside Railway). Other projects report the same Akamai blocking of cloud IPs in
+// 2026, with the twin host site.web.api.espn.com still answering. It serves byte-identical
+// /apis/site/v2 JSON, so both sports' scoreboards now read from it (over https). Odds stay on
+// sports.core.api.espn.com. All three clients share one configuration: EspnHttpClients.
 // One cache of ESPN day responses for both sports' API services (see EspnDayCache).
 builder.Services.AddSingleton<EspnDayCache>();
-builder.Services.AddHttpClient<IEspnCoreOddsService, EspnCoreOddsService>(x => {
-    x.BaseAddress = new Uri("https://sports.core.api.espn.com");
-    x.DefaultRequestHeaders.UserAgent.ParseAdd(espnUserAgent);
-});
-builder.Services.AddHttpClient<IEspnApiService, EspnApiService>(x => {
-    x.BaseAddress = new Uri("http://site.api.espn.com");
-    x.DefaultRequestHeaders.UserAgent.ParseAdd(espnUserAgent);
-});
-builder.Services.AddHttpClient<ICfbApiService, CfbApiService>(x => {
-    x.BaseAddress = new Uri("http://site.api.espn.com");
-    x.DefaultRequestHeaders.UserAgent.ParseAdd(espnUserAgent);
-});
+builder.Services.AddHttpClient<IEspnCoreOddsService, EspnCoreOddsService>(EspnHttpClients.ConfigureOdds);
+builder.Services.AddHttpClient<IEspnApiService, EspnApiService>(EspnHttpClients.ConfigureScoreboard);
+builder.Services.AddHttpClient<ICfbApiService, CfbApiService>(EspnHttpClients.ConfigureScoreboard);
 var isDemoMode = builder.Configuration["DEMO_MODE"] == "true";
 var isDemoReplayMode = builder.Configuration["DEMO_REPLAY_MODE"] == "true";
 var seedsDemoData = isDemoMode || isDemoReplayMode;

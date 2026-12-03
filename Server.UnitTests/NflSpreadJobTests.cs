@@ -199,6 +199,20 @@ public class NflSpreadJobTests
                           .GetEventsWithOddsAsync(Arg.Any<int>(), Arg.Any<int>());
     }
 
+    // The job-failure alert carries the exception's message: when ESPN refused us, it says so.
+    [Fact]
+    public async Task Execute_WhenESPNRefusesUs_TheFailureSaysSo()
+    {
+        _fetcher.FetchForWeekAsync(Arg.Any<NflSeasonWeekConfig>()).Returns(_ => {
+            FourPlayWebApp.Server.Services.EspnDayCache.ReportStatus(System.Net.HttpStatusCode.Forbidden);
+            return Task.FromResult<EspnScores?>(null);
+        });
+
+        var ex = await Assert.ThrowsAsync<InvalidOperationException>(() => BuildJob().Execute(_context));
+
+        Assert.Contains("ESPN refused our requests (HTTP 403)", ex.Message);
+    }
+
     // -----------------------------------------------------------------------
     // No scheduled games — nothing saved
     // -----------------------------------------------------------------------

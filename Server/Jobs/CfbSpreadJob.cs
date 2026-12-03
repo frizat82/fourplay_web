@@ -22,6 +22,7 @@ public class CfbSpreadJob(
     public async Task Execute(IJobExecutionContext context) {
         // This job persists what it reads, so it always reads ESPN fresh (see EspnDayCache).
         using var freshEspn = EspnDayCache.Fresh();
+        using var espnRequests = EspnDayCache.TrackFailures();
         var jobName = context.JobDetail.Key.Name;
         try {
             Log.Information("CfbSpreadJob: fetching CFB spreads at {Time}", DateTime.UtcNow);
@@ -53,7 +54,7 @@ public class CfbSpreadJob(
             var scoreboard = await fetcher.FetchForSlateAsync(slate, isCurrentSlate: true);
             if (scoreboard is null) {
                 throw new InvalidOperationException(
-                    $"CfbSpreadJob: ESPN fetch failed entirely for {slate.WeekLabel} (past lock time {slateInfo.SpreadLockDatetime}) — no scoreboard data retrieved");
+                    $"CfbSpreadJob: {EspnDayCache.Describe(espnRequests, "ESPN fetch failed entirely")} for {slate.WeekLabel} (past lock time {slateInfo.SpreadLockDatetime}) — no scoreboard data retrieved");
             }
 
             if (scoreboard.Events is not null) {

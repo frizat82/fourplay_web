@@ -154,6 +154,21 @@ public class CfbSpreadJobTests
         await _repo.DidNotReceive().UpsertAsync(Arg.Any<IEnumerable<CfbSpreads>>());
     }
 
+    // Same as NflSpreadJobTests: when ESPN refused us, the job-failure alert says so.
+    [Fact]
+    public async Task Execute_WhenESPNRefusesUs_TheFailureSaysSo()
+    {
+        SetCurrentSlate(BuildSlate());
+        _fetcher.FetchForSlateAsync(Arg.Any<CfbSeasonWeekConfig>(), Arg.Any<bool>()).Returns(_ => {
+            FourPlayWebApp.Server.Services.EspnDayCache.ReportStatus(System.Net.HttpStatusCode.Forbidden);
+            return Task.FromResult<EspnScores?>(null);
+        });
+
+        var ex = await Assert.ThrowsAsync<InvalidOperationException>(() => BuildJob().Execute(_context));
+
+        Assert.Contains("ESPN refused our requests (HTTP 403)", ex.Message);
+    }
+
     [Fact]
     public async Task Execute_FetchesSpreadForScheduledGame_SavesSpread()
     {
