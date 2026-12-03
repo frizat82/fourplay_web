@@ -4,6 +4,9 @@ Notable changes to IV League, most recent first. For admins — see the version 
 
 Format: `## ` release headings and single-line `- ` bullets only — no bold, links, or multi-line/nested bullets. The admin Changelog page renders this with a small hand-rolled parser (`parseChangelog.ts`), not a full Markdown engine; anything outside this subset renders as literal syntax instead of being formatted. A test guards this file against drifting outside the subset.
 
+## 2026-12-03
+- Alerts: when ESPN blocks our server (HTTP 403), the spread-job and live-score outage alerts now say "ESPN refused our requests (HTTP 403)" instead of a generic failed-request message, for NFL and CFB.
+
 ## 2026-11-13
 - CFB rankings: a team that drops out of the AP Top 25 no longer keeps its old rank on its upcoming games (Northwestern was still showing #20 next to Ohio State, the real #20).
 

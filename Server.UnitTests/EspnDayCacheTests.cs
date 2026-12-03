@@ -130,6 +130,23 @@ public class EspnDayCacheTests {
         Assert.True(failures.AnyFailed);
     }
 
+    // ESPN refusing us (HTTP 403 — a block, not an outage) is named in the alerts, so whoever reads
+    // them knows the fix is on our side of the wire, not "wait for ESPN to come back".
+    [Fact]
+    public void AnHttp403_IsReportedAsARefusal_OtherErrorsAreNot() {
+        using (var refused = EspnDayCache.TrackFailures()) {
+            EspnDayCache.ReportStatus(System.Net.HttpStatusCode.Forbidden);
+            Assert.True(refused.AnyFailed);
+            Assert.True(refused.Refused);
+            Assert.Equal("ESPN refused our requests (HTTP 403)", EspnDayCache.RefusedMessage);
+        }
+        using (var down = EspnDayCache.TrackFailures()) {
+            EspnDayCache.ReportStatus(System.Net.HttpStatusCode.ServiceUnavailable);
+            Assert.True(down.AnyFailed);
+            Assert.False(down.Refused);
+        }
+    }
+
     [Fact]
     public async Task ASuccessfulFetch_IsNotReportedAsAFailure() {
         var cache = new EspnDayCache(new MemoryCache(new MemoryCacheOptions()), new FakeTimeProvider(Now));

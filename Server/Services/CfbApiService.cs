@@ -48,6 +48,7 @@ public class CfbApiService(HttpClient httpClient, ILogger<CfbApiService> logger,
         try {
             var response = await httpClient.GetAsync(url);
             if (!response.IsSuccessStatusCode) {
+                EspnDayCache.ReportStatus(response.StatusCode);
                 logger.LogError("CfbApiService: Error {ReasonPhrase} fetching {Url}", response.ReasonPhrase, url);
                 return null;
             }

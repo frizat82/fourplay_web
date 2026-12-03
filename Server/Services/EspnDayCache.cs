@@ -1,3 +1,4 @@
+using System.Net;
 using FourPlayWebApp.Shared.Models;
 using Microsoft.Extensions.Caching.Memory;
 
@@ -57,9 +58,28 @@ public sealed class EspnDayCache(IMemoryCache cache, TimeProvider time) {
 
     public sealed class FailureTracker(FailureTracker? previous) : IDisposable {
         private volatile bool _anyFailed;
+        private volatile bool _refused;
         public bool AnyFailed => _anyFailed;
+        /// <summary>Whether ESPN answered any request in this scope with HTTP 403 (it is blocking us).</summary>
+        public bool Refused => _refused;
         internal void Report() => _anyFailed = true;
+        internal void ReportRefused() => _refused = _anyFailed = true;
         public void Dispose() => Failures.Value = previous;
+    }
+
+    /// <summary>What the alerts say when ESPN answered with HTTP 403: a block, not an outage.</summary>
+    public const string RefusedMessage = "ESPN refused our requests (HTTP 403)";
+
+    /// <summary>
+    /// The NFL and CFB API services report every failed ESPN response here, so the scope tracking
+    /// failures (a poller, a spread job) can tell ESPN refusing us apart from ESPN being down.
+    /// </summary>
+    /// <summary>A failure description for alerts: <see cref="RefusedMessage"/> when ESPN refused us, else <paramref name="otherwise"/>.</summary>
+    public static string Describe(FailureTracker failures, string otherwise) => failures.Refused ? RefusedMessage : otherwise;
+
+    public static void ReportStatus(HttpStatusCode status) {
+        if (status == HttpStatusCode.Forbidden) Failures.Value?.ReportRefused();
+        else Failures.Value?.Report();
     }
 
     public async Task<EspnScores?> GetOrFetchAsync(string key, Func<Task<EspnScores?>> fetch) {

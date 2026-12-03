@@ -74,6 +74,21 @@ public class CfbApiServiceTests {
         Assert.Equal("401858436", evt.Id);
     }
 
+    // Same rule as ESPNApiServiceTests: a 403 from ESPN is reported as a refusal, so the alerts say so.
+    [Theory]
+    [InlineData(HttpStatusCode.Forbidden, true)]
+    [InlineData(HttpStatusCode.ServiceUnavailable, false)]
+    public async Task AFailedDay_IsReported_AndA403AsARefusal(HttpStatusCode status, bool refused) {
+        var (sut, handler) = Build();
+        handler.StatusCode = status;
+        using var failures = EspnDayCache.TrackFailures();
+
+        Assert.Null(await sut.GetScoresByDateRangeAsync(new DateOnly(2026, 12, 3), new DateOnly(2026, 12, 3)));
+
+        Assert.True(failures.AnyFailed);
+        Assert.Equal(refused, failures.Refused);
+    }
+
     [Fact]
     public async Task GetScoresByDateRangeAsync_NonSuccessStatus_ReturnsNull() {
         var (sut, handler) = Build();

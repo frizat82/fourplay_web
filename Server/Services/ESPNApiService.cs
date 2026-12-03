@@ -30,6 +30,7 @@ public class EspnApiService(HttpClient httpClient, ILogger<EspnApiService> logge
     private async Task<EspnScores?> FetchDayAsync(string url) {
         try {
             var response = await httpClient.GetAsync(url);
+            if (!response.IsSuccessStatusCode) EspnDayCache.ReportStatus(response.StatusCode);
             response.EnsureSuccessStatusCode();
             return await ParseResponseAsync(response);
         }
