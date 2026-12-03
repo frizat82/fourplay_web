@@ -28,29 +28,25 @@ public class EspnContractTests
         "NYJ", "PHI", "PIT", "SEA", "SF", "TB", "TEN", "WAS",
     };
 
-    // site.api.espn.com started 403-ing requests with no User-Agent (or a normal branded one) as
-    // of 2026-08-05 — see the identical comment/fix in Program.cs's AddHttpClient registrations.
-    // These tests build their own HttpClient rather than going through DI, so they need the same
-    // header or they get 403'd while production (which does have it) doesn't.
-    private const string EspnUserAgent = "curl/8.14.1";
-
-    private static HttpClient BuildEspnHttpClient(string baseAddress) {
+    // Same hosts and User-Agent as production: both come from EspnHttpClients, the one
+    // configuration Program.cs registers all three ESPN clients with.
+    private static HttpClient BuildEspnHttpClient(Action<HttpClient> configure) {
         // These run in every CI build now (frizat-iwi) — cap a slow ESPN well below the 100s default.
-        var client = new HttpClient { BaseAddress = new Uri(baseAddress), Timeout = TimeSpan.FromSeconds(20) };
-        client.DefaultRequestHeaders.UserAgent.ParseAdd(EspnUserAgent);
+        var client = new HttpClient { Timeout = TimeSpan.FromSeconds(20) };
+        configure(client);
         return client;
     }
 
     private static EspnApiService BuildEspnApiService() =>
-        new(BuildEspnHttpClient("http://site.api.espn.com"),
+        new(BuildEspnHttpClient(EspnHttpClients.ConfigureScoreboard),
             new LoggerFactory().CreateLogger<EspnApiService>());
 
     private static CfbApiService BuildCfbApiService() =>
-        new(BuildEspnHttpClient("http://site.api.espn.com"),
+        new(BuildEspnHttpClient(EspnHttpClients.ConfigureScoreboard),
             new LoggerFactory().CreateLogger<CfbApiService>());
 
     private static EspnCoreOddsService BuildOddsService() =>
-        new(BuildEspnHttpClient("https://sports.core.api.espn.com"));
+        new(BuildEspnHttpClient(EspnHttpClients.ConfigureOdds));
 
     [Fact]
     public async Task NflScoreboard_RecentRegularSeasonWeek_DeserializesRealWireShape()

@@ -22,6 +22,7 @@ public class NflSpreadJob(
     public async Task Execute(IJobExecutionContext context) {
         // This job persists what it reads, so it always reads ESPN fresh (see EspnDayCache).
         using var freshEspn = EspnDayCache.Fresh();
+        using var espnRequests = EspnDayCache.TrackFailures();
         var jobName = context.JobDetail.Key.Name;
         try {
             Log.Information("Grabbing NFL Spreads at {Time}", DateTime.UtcNow);
@@ -44,7 +45,7 @@ public class NflSpreadJob(
             var scoreboard = await fetcher.FetchForWeekAsync(config);
             if (scoreboard is null) {
                 throw new InvalidOperationException(
-                    $"NflSpreadJob: ESPN fetch failed entirely for {currentWeek.WeekLabel} (past lock time {currentWeek.SpreadLockDatetime}) — no scoreboard data retrieved");
+                    $"NflSpreadJob: {EspnDayCache.Describe(espnRequests, "ESPN fetch failed entirely")} for {currentWeek.WeekLabel} (past lock time {currentWeek.SpreadLockDatetime}) — no scoreboard data retrieved");
             }
 
             // frizat-4gn: individual teams have byes, but the league as a whole never has zero
