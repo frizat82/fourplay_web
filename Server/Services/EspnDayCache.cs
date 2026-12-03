@@ -70,13 +70,13 @@ public sealed class EspnDayCache(IMemoryCache cache, TimeProvider time) {
     /// <summary>What the alerts say when ESPN answered with HTTP 403: a block, not an outage.</summary>
     public const string RefusedMessage = "ESPN refused our requests (HTTP 403)";
 
+    /// <summary>A failure description for alerts: <see cref="RefusedMessage"/> when ESPN refused us, else <paramref name="otherwise"/>.</summary>
+    public static string Describe(FailureTracker failures, string otherwise) => failures.Refused ? RefusedMessage : otherwise;
+
     /// <summary>
     /// The NFL and CFB API services report every failed ESPN response here, so the scope tracking
     /// failures (a poller, a spread job) can tell ESPN refusing us apart from ESPN being down.
     /// </summary>
-    /// <summary>A failure description for alerts: <see cref="RefusedMessage"/> when ESPN refused us, else <paramref name="otherwise"/>.</summary>
-    public static string Describe(FailureTracker failures, string otherwise) => failures.Refused ? RefusedMessage : otherwise;
-
     public static void ReportStatus(HttpStatusCode status) {
         if (status == HttpStatusCode.Forbidden) Failures.Value?.ReportRefused();
         else Failures.Value?.Report();

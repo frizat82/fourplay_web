@@ -53,8 +53,7 @@ public sealed class ScorePollSchedule(string name = "ESPN score poller", IJobFai
         }
         var next = outcome.WakePoints.Where(p => p > now).Select(p => (DateTimeOffset?)p).Min();
         Interlocked.Exchange(ref _nextWakePointTicks, next?.UtcTicks ?? 0);
-        var failure = dayRequests.Refused ? $"{EspnDayCache.RefusedMessage} (serving the last good copy)"
-            : dayRequests.AnyFailed ? "an ESPN scoreboard request failed (serving the last good copy)"
+        var failure = dayRequests.AnyFailed ? $"{EspnDayCache.Describe(dayRequests, "an ESPN scoreboard request failed")} (serving the last good copy)"
             : outcome.Scores is null && outcome.ExpectedGames ? "ESPN returned no scoreboard for a week with games"
             : null;
         await RecordAsync(failure, now);
