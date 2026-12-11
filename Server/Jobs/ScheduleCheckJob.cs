@@ -14,10 +14,16 @@ namespace FourPlayWebApp.Server.Jobs;
 /// </summary>
 public class ScheduleCheckJob(ILeagueRepository leagueRepository, ICfbRepository cfbRepository, ScheduleCoverageCheck check) : IJob {
     public async Task Execute(IJobExecutionContext context) {
-        var problems = (await check.CheckNflAsync(await leagueRepository.GetNflSeasonWeekConfigsAsync()))
-            .Concat(await check.CheckCfbAsync(await cfbRepository.GetAllSlatesAsync()))
-            .ToList();
+        var problems = new List<string>();
+        // Each sport on its own: one throwing (an ESPN timeout) neither skips nor hides the other.
+        await CheckAsync("NFL", async () => await check.CheckNflAsync(await leagueRepository.GetNflSeasonWeekConfigsAsync()));
+        await CheckAsync("CFB", async () => await check.CheckCfbAsync(await cfbRepository.GetAllSlatesAsync()));
         if (problems.Count > 0)
             throw new JobExecutionException($"Schedule check found {problems.Count} problem(s):\n{string.Join("\n", problems)}");
+
+        async Task CheckAsync(string sport, Func<Task<IReadOnlyList<string>>> run) {
+            try { problems.AddRange(await run()); }
+            catch (Exception ex) { problems.Add($"{sport} check failed: {ex.Message}"); }
+        }
     }
 }

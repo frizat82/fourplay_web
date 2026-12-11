@@ -43,6 +43,19 @@ public class ScheduleCheckJobTests {
         await Job().Execute(Substitute.For<IJobExecutionContext>());
     }
 
+    // One sport's check blowing up (an ESPN timeout, say) must not cost the other sport its check,
+    // nor replace the problems already found with a bare exception message.
+    [Fact]
+    public async Task Execute_OneSportThrowing_StillChecksAndReportsTheOther() {
+        _leagueRepo.GetNflSeasonWeekConfigsAsync().Returns<List<NflSeasonWeekConfig>>(_ => throw new TaskCanceledException("ESPN timed out"));
+        _cfbRepo.GetAllSlatesAsync().Returns([Slate("Army-Navy", new DateOnly(2026, 12, 15), Week15Start.AddDays(30))]);
+
+        var failure = await Assert.ThrowsAsync<JobExecutionException>(() => Job().Execute(Substitute.For<IJobExecutionContext>()));
+
+        Assert.Contains("NFL check failed: ESPN timed out", failure.Message);
+        Assert.Contains("CFB 2026 Army-Navy", failure.Message);
+    }
+
     [Fact]
     public async Task Execute_Fails_NamingEveryProblem_FromBothSports() {
         _leagueRepo.GetNflSeasonWeekConfigsAsync().Returns([Week("Week 15", Week15Start, Week15Start.AddDays(-9))]);

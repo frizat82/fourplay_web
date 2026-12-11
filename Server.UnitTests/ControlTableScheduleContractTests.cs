@@ -28,14 +28,14 @@ public class ControlTableScheduleContractTests(PostgresFixture postgres) {
     }
 
     [Fact]
-    public async Task EveryCfpGameOnEspn_LandsInExactlyOneCfpRound() {
+    public async Task ShippedCfbSchedule_IsSoundAgainstEspn() {
         var slates = await new CfbRepository(postgres.Factory()).GetAllSlatesAsync();
 
         AssertSound(await LiveCheck().CheckCfbAsync(slates));
     }
 
     [Fact]
-    public async Task EveryNflPostseasonGameOnEspn_LandsInExactlyOnePostseasonWeek() {
+    public async Task ShippedNflSchedule_IsSoundAgainstEspn() {
         await using var db = postgres.OpenDb();
         var weeks = await db.NflSeasonWeekConfigs.AsNoTracking().ToListAsync();
 

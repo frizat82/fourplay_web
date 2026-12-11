@@ -69,6 +69,23 @@ public class DiscordJobFailureNotifierTests
     }
 
     [Fact]
+    public async Task NotifyAsync_NeverCutsAnEmojiInHalf()
+    {
+        var (sut, handler, _) = Build();
+        // Pad so an emoji (two UTF-16 units) straddles every possible cut point.
+        foreach (var pad in Enumerable.Range(0, 2))
+        {
+            await sut.NotifyAsync($"Job{pad}", "t", new string('x', 1900 + pad) + string.Concat(Enumerable.Repeat("🏈", 200)));
+
+            // A cut mid-pair leaves a lone surrogate, which the JSON writer turns into U+FFFD: a
+            // garbled character in the alert.
+            var content = System.Text.Json.JsonDocument.Parse(handler.LastBody!).RootElement.GetProperty("content").GetString()!;
+            Assert.True(content.Length <= 2000);
+            Assert.DoesNotContain('�', content);
+        }
+    }
+
+    [Fact]
     public async Task NotifyAsync_PostsToWebhook_WhenConfigured()
     {
         var (sut, handler, _) = Build();

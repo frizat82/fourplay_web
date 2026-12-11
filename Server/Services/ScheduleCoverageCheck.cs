@@ -18,6 +18,12 @@ namespace FourPlayWebApp.Server.Services;
 public sealed class ScheduleCoverageCheck(
     IEspnApiService nflApi, INflLiveScoreFetcher nflFetcher,
     ICfbApiService cfbApi, ICfbLiveScoreFetcher cfbFetcher, TimeProvider time) {
+    /// <summary>ESPN is only asked about a postseason this close to its first round: its games
+    /// aren't published long before, and asking daily from September would be wasted requests.</summary>
+    public static readonly TimeSpan PostseasonLead = TimeSpan.FromDays(30);
+    private static readonly TimeSpan ListBefore = TimeSpan.FromDays(7);
+    private static readonly TimeSpan ListAfter = TimeSpan.FromDays(14);
+
     /// <summary>What differs per sport; everything else is <see cref="CheckAsync{T}"/>.</summary>
     private sealed record Sport<T>(
         string Name,
@@ -25,7 +31,7 @@ public sealed class ScheduleCoverageCheck(
         Func<IEnumerable<T>, IEnumerable<(T Row, SeasonWindowResolver.WeekWindow Window)>> Windows,
         Func<T, string> WeekLabel,
         Func<T, bool> IsPostseason,
-        // Every postseason game ESPN lists for the season (null: ESPN didn't answer).
+        // Every postseason game ESPN lists for the season (null or empty: none listed yet).
         Func<int, IReadOnlyList<T>, Task<IEnumerable<Event>?>> ListPostseasonAsync,
         // One round's games, as production places them.
         Func<T, Task<EspnScores?>> FetchRoundAsync);
@@ -35,10 +41,11 @@ public sealed class ScheduleCoverageCheck(
             rows => rows.Select(w => (w, NflCurrentWeekService.WeekWindow(w))),
             w => w.WeekLabel,
             w => w.WeekType == WeekType.Playoff,
-            // The whole postseason span, so a game in a gap between weeks is listed too.
+            // The whole postseason span and some way either side, so a game in a gap between weeks,
+            // or one ESPN moves just outside the rows (a Super Bowl pushed back), is listed too.
             async (_, playoffs) => (await nflApi.GetScoresByDateRangeAsync(
-                DateOnly.FromDateTime(playoffs.Min(w => w.WeekStartDatetime)),
-                DateOnly.FromDateTime(playoffs.Max(w => w.WeekEndDatetime)), postSeason: true))?.Events,
+                DateOnly.FromDateTime(playoffs.Min(w => w.WeekStartDatetime) - ListBefore),
+                DateOnly.FromDateTime(playoffs.Max(w => w.WeekEndDatetime) + ListAfter), postSeason: true))?.Events,
             nflFetcher.FetchForWeekAsync), weeks);
 
     public Task<IReadOnlyList<string>> CheckCfbAsync(IEnumerable<CfbSeasonWeekConfig> slates) {
@@ -62,16 +69,22 @@ public sealed class ScheduleCoverageCheck(
 
             problems.AddRange(ControlTableSchedule.Validate(windows.Select(w => new ControlTableSchedule.Round(Label(w.Row), w.Window))));
 
-            var postseason = season.Where(sport.IsPostseason).ToList();
-            if (postseason.Count == 0) continue;
-            var listed = await sport.ListPostseasonAsync(season.Key, postseason);
-            if (listed is null) {
-                problems.Add($"Couldn't check the {sport.Name} {season.Key} postseason: ESPN didn't answer");
+            var postseason = windows.Where(w => sport.IsPostseason(w.Row)).ToList();
+            if (postseason.Count == 0 || now < postseason.Min(w => w.Window.Start) - PostseasonLead) continue;
+
+            // A failed ESPN request (not an empty answer) means this season couldn't be checked:
+            // say that, rather than reading the missing games as games in no round.
+            using var espn = EspnDayCache.TrackFailures();
+            var postseasonRows = postseason.Select(w => w.Row).ToList();
+            var listed = (await sport.ListPostseasonAsync(season.Key, postseasonRows))?.ToList() ?? [];
+            var rounds = new List<(string, IEnumerable<Event>)>();
+            if (listed.Count > 0)
+                foreach (var round in postseasonRows)
+                    rounds.Add((Label(round), (await sport.FetchRoundAsync(round))?.Events ?? []));
+            if (espn.AnyFailed) {
+                problems.Add($"Couldn't check the {sport.Name} {season.Key} postseason: {EspnDayCache.Describe(espn, "an ESPN request failed")}");
                 continue;
             }
-            var rounds = new List<(string, IEnumerable<Event>)>();
-            foreach (var round in postseason)
-                rounds.Add((Label(round), (await sport.FetchRoundAsync(round))?.Events ?? []));
             problems.AddRange(ControlTableSchedule.FindMisplacedGames(listed, rounds));
         }
         return problems;

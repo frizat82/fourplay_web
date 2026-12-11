@@ -1,3 +1,4 @@
+using System.Net;
 using FourPlayWebApp.Server.Models.Data;
 using FourPlayWebApp.Server.Services;
 using FourPlayWebApp.Server.Services.Interfaces;
@@ -11,14 +12,16 @@ namespace FourPlayWebApp.Server.UnitTests;
 // frizat-hfv: the check the daily prod job and the CI contract tests share. ESPN is substituted
 // here; ControlTableScheduleContractTests runs the same check against live ESPN.
 public class ScheduleCoverageCheckTests {
-    private static readonly DateTimeOffset Now = new(2026, 12, 11, 12, 0, 0, TimeSpan.Zero);
+    // During the CFP and two days before the NFL's Wild Card: both postseasons are near.
+    private static readonly DateTimeOffset InPostseason = new(2027, 1, 11, 12, 0, 0, TimeSpan.Zero);
 
     private readonly IEspnApiService _nflApi = Substitute.For<IEspnApiService>();
     private readonly INflLiveScoreFetcher _nflFetcher = Substitute.For<INflLiveScoreFetcher>();
     private readonly ICfbApiService _cfbApi = Substitute.For<ICfbApiService>();
     private readonly ICfbLiveScoreFetcher _cfbFetcher = Substitute.For<ICfbLiveScoreFetcher>();
 
-    private ScheduleCoverageCheck Check() => new(_nflApi, _nflFetcher, _cfbApi, _cfbFetcher, new FakeTimeProvider(Now));
+    private ScheduleCoverageCheck Check(DateTimeOffset? now = null) =>
+        new(_nflApi, _nflFetcher, _cfbApi, _cfbFetcher, new FakeTimeProvider(now ?? InPostseason));
 
     private static Event Game(string id, DateTime kickoff, int season) => new() {
         Id = id,
@@ -28,6 +31,12 @@ public class ScheduleCoverageCheckTests {
     };
 
     private static EspnScores Scores(params Event[] games) => new() { Events = games };
+
+    // What the ESPN services do on a failed response: report it to the caller's failure scope.
+    private static EspnScores? Fails(HttpStatusCode status = HttpStatusCode.ServiceUnavailable) {
+        EspnDayCache.ReportStatus(status);
+        return null;
+    }
 
     private static CfbSeasonWeekConfig Slate(string label, DateOnly start, DateOnly end, int season = 2026) => new() {
         Season = season, WeekLabel = label, WeekType = WeekType.Playoff, ScoringFormat = ScoringFormat.Divisional,
@@ -44,6 +53,9 @@ public class ScheduleCoverageCheckTests {
 
     private static DateTime Utc(int year, int month, int day, int hour = 0, int minute = 0) =>
         new(year, month, day, hour, minute, 0, DateTimeKind.Utc);
+
+    private static readonly NflSeasonWeekConfig WildCard = Week("Wild Card Weekend", Utc(2027, 1, 13, 5), Utc(2027, 1, 20, 4, 59));
+    private static readonly NflSeasonWeekConfig Divisional = Week("Divisional Round", Utc(2027, 1, 21, 5), Utc(2027, 1, 27, 4, 59));
 
     // ---- CFB ----
 
@@ -63,7 +75,7 @@ public class ScheduleCoverageCheckTests {
         var title = Game("401874322", Utc(2027, 1, 26, 0, 30), 2026);
         var slate = Slate("CFP National Championship", new DateOnly(2027, 1, 19), new DateOnly(2027, 1, 25));
         _cfbApi.GetCfpGamesAsync().Returns(Scores(title));
-        _cfbFetcher.FetchForSlateAsync(slate, false).Returns((EspnScores?)null);
+        _cfbFetcher.FetchForSlateAsync(slate, false).Returns(Scores());
 
         var problem = Assert.Single(await Check().CheckCfbAsync([slate]));
         Assert.Contains("401874322", problem);
@@ -83,41 +95,86 @@ public class ScheduleCoverageCheckTests {
 
     [Fact]
     public async Task Cfb_FlagsOverlappingRoundsInASeasonThatIsNotOver() {
-        var first = Slate("CFP First Round", new DateOnly(2026, 12, 15), new DateOnly(2026, 12, 22));
-        var quarters = Slate("CFP Quarterfinals", new DateOnly(2026, 12, 22), new DateOnly(2027, 1, 4));
+        var semis = Slate("CFP Semifinals", new DateOnly(2027, 1, 12), new DateOnly(2027, 1, 19));
+        var title = Slate("CFP National Championship", new DateOnly(2027, 1, 19), new DateOnly(2027, 1, 26));
         _cfbApi.GetCfpGamesAsync().Returns(Scores());
 
-        var problem = Assert.Single(await Check().CheckCfbAsync([first, quarters]));
+        var problem = Assert.Single(await Check().CheckCfbAsync([semis, title]));
         Assert.Contains("overlaps", problem);
     }
 
-    [Fact]
-    public async Task Cfb_SaysSo_WhenEspnDoesNotAnswer() {
+    [Theory]
+    [InlineData(HttpStatusCode.ServiceUnavailable, "ESPN")]
+    [InlineData(HttpStatusCode.Forbidden, EspnDayCache.RefusedMessage)]
+    public async Task Cfb_SaysSo_WhenEspnFails(HttpStatusCode status, string expected) {
         var slate = Slate("CFP Semifinals", new DateOnly(2027, 1, 12), new DateOnly(2027, 1, 18));
-        _cfbApi.GetCfpGamesAsync().Returns((EspnScores?)null);
+        _cfbApi.GetCfpGamesAsync().Returns(_ => Fails(status));
 
-        Assert.Contains("ESPN", Assert.Single(await Check().CheckCfbAsync([slate])));
+        Assert.Contains(expected, Assert.Single(await Check().CheckCfbAsync([slate])));
     }
 
     // ---- NFL ----
 
     [Fact]
     public async Task Nfl_FlagsAPostseasonGameInAGapBetweenWeeks() {
-        var wildCard = Week("Wild Card Weekend", Utc(2027, 1, 13, 5), Utc(2027, 1, 20, 4, 59));
-        var divisional = Week("Divisional Round", Utc(2027, 1, 21, 5), Utc(2027, 1, 27, 4, 59));
         var inGap = Game("77", Utc(2027, 1, 20, 23), 2026); // between the two weeks
         var placed = Game("78", Utc(2027, 1, 16, 21), 2026);
-        _nflApi.GetScoresByDateRangeAsync(new DateOnly(2027, 1, 13), new DateOnly(2027, 1, 27), true).Returns(Scores(inGap, placed));
-        _nflFetcher.FetchForWeekAsync(wildCard).Returns(Scores(placed));
-        _nflFetcher.FetchForWeekAsync(divisional).Returns((EspnScores?)null);
+        _nflApi.GetScoresByDateRangeAsync(default, default, default).ReturnsForAnyArgs(Scores(inGap, placed));
+        _nflFetcher.FetchForWeekAsync(WildCard).Returns(Scores(placed));
+        _nflFetcher.FetchForWeekAsync(Divisional).Returns(Scores());
 
-        var problem = Assert.Single(await Check().CheckNflAsync([wildCard, divisional]));
+        var problem = Assert.Single(await Check().CheckNflAsync([WildCard, Divisional]));
         Assert.Contains("77", problem);
+    }
+
+    // A game ESPN moves just outside the rows (a Super Bowl pushed back a week, a Wild Card game a
+    // day early) is still listed, so it's flagged rather than never seen.
+    [Fact]
+    public async Task Nfl_ListsGamesBeyondThePostseasonRows() {
+        await Check().CheckNflAsync([WildCard, Divisional]);
+
+        await _nflApi.Received(1).GetScoresByDateRangeAsync(new DateOnly(2027, 1, 6), new DateOnly(2027, 2, 10), true);
+    }
+
+    [Fact]
+    public async Task Nfl_NoPostseasonGamesListedYet_IsNotAProblem() {
+        // ESPN answers, but with no postseason games: the range fetch returns null.
+        _nflApi.GetScoresByDateRangeAsync(default, default, default).ReturnsForAnyArgs((EspnScores?)null);
+
+        Assert.Empty(await Check().CheckNflAsync([WildCard]));
+    }
+
+    [Theory]
+    [InlineData(HttpStatusCode.ServiceUnavailable, "ESPN")]
+    [InlineData(HttpStatusCode.Forbidden, EspnDayCache.RefusedMessage)]
+    public async Task Nfl_SaysSo_WhenEspnFails(HttpStatusCode status, string expected) {
+        _nflApi.GetScoresByDateRangeAsync(default, default, default).ReturnsForAnyArgs(_ => Fails(status));
+
+        Assert.Contains(expected, Assert.Single(await Check().CheckNflAsync([WildCard])));
+    }
+
+    [Fact]
+    public async Task Nfl_ARoundFetchFailing_IsReportedAsEspnFailing_NotAsMisplacedGames() {
+        var game = Game("78", Utc(2027, 1, 16, 21), 2026);
+        _nflApi.GetScoresByDateRangeAsync(default, default, default).ReturnsForAnyArgs(Scores(game));
+        _nflFetcher.FetchForWeekAsync(WildCard).Returns(_ => Fails());
+
+        var problem = Assert.Single(await Check().CheckNflAsync([WildCard]));
+        Assert.Contains("ESPN", problem);
+        Assert.DoesNotContain("no round", problem);
+    }
+
+    [Fact]
+    public async Task Nfl_DoesNotAskEspn_WhileThePostseasonIsMoreThan30DaysAway() {
+        var earlyDecember = new DateTimeOffset(2026, 12, 1, 12, 0, 0, TimeSpan.Zero);
+
+        Assert.Empty(await Check(earlyDecember).CheckNflAsync([WildCard, Divisional]));
+        await _nflApi.DidNotReceiveWithAnyArgs().GetScoresByDateRangeAsync(default, default, default);
     }
 
     [Fact]
     public async Task Nfl_OnlyChecksPlayoffWeeks_AndNoEspnCallWhenNoPostseasonIsLeft() {
-        var regular = Week("Week 15", Utc(2026, 12, 15, 5), Utc(2026, 12, 22, 4, 59));
+        var regular = Week("Week 18", Utc(2027, 1, 5, 5), Utc(2027, 1, 12, 4, 59));
         regular.WeekType = WeekType.RegularSeason;
         var oldSuperBowl = Week("Super Bowl LX", Utc(2026, 2, 3, 5), Utc(2026, 2, 10, 4, 59), season: 2025);
 
@@ -126,19 +183,11 @@ public class ScheduleCoverageCheckTests {
     }
 
     [Fact]
-    public async Task Nfl_SaysSo_WhenEspnDoesNotAnswer() {
-        var wildCard = Week("Wild Card Weekend", Utc(2027, 1, 13, 5), Utc(2027, 1, 20, 4, 59));
-        _nflApi.GetScoresByDateRangeAsync(default, default, default).ReturnsForAnyArgs((EspnScores?)null);
-
-        Assert.Contains("ESPN", Assert.Single(await Check().CheckNflAsync([wildCard])));
-    }
-
-    [Fact]
     public async Task Nfl_ValidatesEveryRowOfASeasonThatIsNotOver() {
-        var week15 = Week("Week 15", Utc(2026, 12, 15, 5), Utc(2026, 12, 22, 4, 59));
-        week15.WeekType = WeekType.RegularSeason;
-        week15.SpreadLockDatetime = Utc(2026, 12, 1); // before its own week
+        var week18 = Week("Week 18", Utc(2027, 1, 5, 5), Utc(2027, 1, 12, 4, 59));
+        week18.WeekType = WeekType.RegularSeason;
+        week18.SpreadLockDatetime = Utc(2026, 12, 1); // before its own week
 
-        Assert.Contains("Week 15", Assert.Single(await Check().CheckNflAsync([week15])));
+        Assert.Contains("Week 18", Assert.Single(await Check().CheckNflAsync([week18])));
     }
 }

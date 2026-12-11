@@ -64,8 +64,12 @@ public class DiscordJobFailureNotifier(
     private const int DiscordMaxContent = 2000;
     private const string CutMarker = "… (cut to fit Discord)";
 
-    private static string FitDiscord(string content) =>
-        content.Length <= DiscordMaxContent ? content : content[..(DiscordMaxContent - CutMarker.Length)] + CutMarker;
+    private static string FitDiscord(string content) {
+        if (content.Length <= DiscordMaxContent) return content;
+        var cut = DiscordMaxContent - CutMarker.Length;
+        if (char.IsHighSurrogate(content[cut - 1])) cut--; // never split an emoji (a surrogate pair)
+        return content[..cut] + CutMarker;
+    }
 
     private record DiscordWebhookPayload(string Content);
 }
