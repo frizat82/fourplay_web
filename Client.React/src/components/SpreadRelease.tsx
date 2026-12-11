@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Box, Paper, Typography } from '@mui/material';
 import { getNextSpreadJob } from '../services/spreadRelease';
+import { SPORTS } from '../services/sports';
 import { formatReleaseWhen, formatTimeUntil } from '../utils/releaseTime';
 
 const HOUR_MS = 60 * 60 * 1000;
@@ -13,7 +14,7 @@ export default function SpreadRelease({ sport }: { sport: 'nfl' | 'cfb' }) {
   useEffect(() => {
     const load = async () => {
       setLoading(true);
-      const result = await getNextSpreadJob(sport === 'cfb' ? 'CFB' : 'NFL');
+      const result = await getNextSpreadJob(SPORTS.find((d) => d.key === sport)!.sport);
       setNextSpreadJob(result ?? null);
       setNow(new Date()); // the first frame measures from load, not from mount
       setLoading(false);
