@@ -56,7 +56,7 @@ public class DemoEspnCacheService : IEspnCacheService
         await using var db = await _dbContextFactory.CreateDbContextAsync();
 
         var configs = await db.NflSeasonWeekConfigs.ToListAsync();
-        var windows = configs.Select(c => new SeasonWindowResolver.WeekWindow(c.Season, c.WeekStartDatetime, c.WeekEndDatetime, c.SpreadLockDatetime));
+        var windows = configs.Select(NflCurrentWeekService.WeekWindow);
         var resolvedCurrent = SeasonWindowResolver.ResolveCurrentWeek(windows, _timeProvider.GetUtcNow().UtcDateTime);
         var matchingConfig = configs.FirstOrDefault(c => c.Season == season && c.WeekId == nflWeek);
         var isResolvedCurrentWeek = matchingConfig is not null && resolvedCurrent is not null

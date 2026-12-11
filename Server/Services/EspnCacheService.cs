@@ -40,8 +40,7 @@ public class EspnCacheService : IEspnCacheService, IAsyncDisposable
             fetch: () => _pollSchedule.PollAsync(async () => {
                 var configs = await leagueRepository.GetNflSeasonWeekConfigsAsync();
                 // When to wake next once nothing is on: each week flipping current, each first kickoff.
-                var wakePoints = SeasonWindowResolver.ChangePoints(configs.Select(c =>
-                        new SeasonWindowResolver.WeekWindow(c.Season, c.WeekStartDatetime, c.WeekEndDatetime, c.SpreadLockDatetime)))
+                var wakePoints = SeasonWindowResolver.ChangePoints(configs.Select(NflCurrentWeekService.WeekWindow))
                     .Concat(configs.Where(c => c.FirstGameOfWeekStartDatetime.HasValue).Select(c => c.FirstGameOfWeekStartDatetime!.Value))
                     .Select(t => new DateTimeOffset(DateTime.SpecifyKind(t, DateTimeKind.Utc)))
                     .ToList();
@@ -112,7 +111,7 @@ public class EspnCacheService : IEspnCacheService, IAsyncDisposable
         // week. Skipping this check would silently serve the "genuinely historical" DB-final-
         // score reconstruction below (no live situation/clock data) for the week the UI is
         // actively treating as current, instead of its real live/final ESPN state.
-        var windows = allConfigs.Select(c => new SeasonWindowResolver.WeekWindow(c.Season, c.WeekStartDatetime, c.WeekEndDatetime, c.SpreadLockDatetime));
+        var windows = allConfigs.Select(NflCurrentWeekService.WeekWindow);
         var resolvedCurrent = SeasonWindowResolver.ResolveCurrentWeek(windows, DateTime.UtcNow);
         var isResolvedCurrentWeek = resolvedCurrent is not null
             && resolvedCurrent.Value.Season == matchingConfig.Season
