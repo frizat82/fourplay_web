@@ -1,3 +1,4 @@
+using FourPlayWebApp.Shared.Models.Enum;
 using Quartz;
 
 namespace FourPlayWebApp.Server.Jobs;
@@ -14,9 +15,9 @@ public static class ScoresJobs
     public static readonly JobKey Cfb = new("CFB Scores");
 
     /// <summary>A sport's scores job.</summary>
-    public static JobKey For(FourPlayWebApp.Shared.Models.Enum.LeagueType sport) => sport switch {
-        FourPlayWebApp.Shared.Models.Enum.LeagueType.Nfl => Nfl,
-        FourPlayWebApp.Shared.Models.Enum.LeagueType.Cfb => Cfb,
+    public static JobKey For(LeagueType sport) => sport switch {
+        LeagueType.Nfl => Nfl,
+        LeagueType.Cfb => Cfb,
         _ => throw new ArgumentOutOfRangeException(nameof(sport), sport, "No scores job for this sport"),
     };
 

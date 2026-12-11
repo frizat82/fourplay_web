@@ -64,9 +64,10 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
     setHasNflAccess(allLeagues.some((l) => l.leagueType === sportOf('NFL').leagueType));
     setHasCfbAccess(allLeagues.some((l) => l.leagueType === sportOf('CFB').leagueType));
     // Filter leagues to match the current sport context
-    const leagues = allLeagues.filter((l) => l.leagueType === sportOf(sport).leagueType);
+    const current = sportOf(sport);
+    const leagues = allLeagues.filter((l) => l.leagueType === current.leagueType);
     setAvailableLeagues(leagues);
-    setOwnedLeagues(myLeagues.filter((l) => l.leagueType === sportOf(sport).enumName));
+    setOwnedLeagues(myLeagues.filter((l) => l.leagueType === current.enumName));
 
     const stored = loadStoredLeague();
     const storedValid = stored !== null && leagues.some((l) => l.leagueId === stored);

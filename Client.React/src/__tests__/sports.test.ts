@@ -1,15 +1,19 @@
 import { describe, expect, it } from 'vitest';
-import { SPORTS, sportFromHost, sportOf } from '../services/sports';
-import { toLeagueType, type SportType } from '../services/sport';
+import { SPORTS, sportFromHost, sportOf, sportOfKey } from '../services/sports';
+import { toLeagueType } from '../services/sport';
 
 // frizat-fcx.2: every sport-specific fact in one table, looked up instead of branched on, so a new
 // sport (CBB) can't silently be treated as NFL. Mirrors the server's Shared/Models/Sports.
 describe('sports', () => {
-  const everySport: SportType[] = ['NFL', 'CFB'];
-
-  it.each(everySport)('%s has exactly one definition', (sport) => {
+  // Over the table itself, so a new sport is checked the moment it's added.
+  it.each(SPORTS.map((d) => d.sport))('%s has exactly one definition, key, value and subdomain', (sport) => {
+    const definition = sportOf(sport);
     expect(SPORTS.filter((d) => d.sport === sport)).toHaveLength(1);
-    expect(sportOf(sport).sport).toBe(sport);
+    expect(sportOfKey(definition.key)).toBe(sport);
+    expect(SPORTS.filter((d) => d.leagueType === definition.leagueType)).toHaveLength(1);
+    expect(SPORTS.filter((d) => d.subdomain === definition.subdomain)).toHaveLength(1);
+    // Served on its own subdomain (or the bare domain).
+    expect(sportFromHost(definition.subdomain ? `${definition.subdomain}.ivleague.xyz` : 'ivleague.xyz')).toBe(sport);
   });
 
   it('gives each sport its own server enum value, as the server numbers them', () => {

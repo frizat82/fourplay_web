@@ -1,10 +1,10 @@
 import { createContext, useContext, useMemo } from 'react';
-import { sportFromHost, sportOf } from './sports';
+import { sportFromHost, sportOf, type LeagueTypeValue, type SportType } from './sports';
 
-export type SportType = 'NFL' | 'CFB';
+export type { SportType } from './sports';
 
-/** The server's LeagueType enum value for a sport: 0 = NFL, 1 = CFB. */
-export const toLeagueType = (sport: SportType): 0 | 1 => sportOf(sport).leagueType;
+/** The server's LeagueType enum value for a sport. */
+export const toLeagueType = (sport: SportType): LeagueTypeValue => sportOf(sport).leagueType;
 
 interface SportsContextValue {
   sport: SportType;

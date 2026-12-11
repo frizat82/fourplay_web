@@ -1,27 +1,29 @@
-import type { SportType } from './sport';
-
-/** The plain facts about one sport. */
-export interface SportDefinition {
-  sport: SportType;
-  /** The lowercase key components take ('nfl'), for logos and art. */
-  key: 'nfl' | 'cfb';
-  /** The server's LeagueType value, as numeric DTO fields carry it. */
-  leagueType: 0 | 1;
-  /** The server's LeagueType name, as string DTO fields carry it. */
-  enumName: 'Nfl' | 'Cfb';
-  /** The subdomain that serves it ('cfb' for cfb.ivleague.xyz); null for the bare domain. */
-  subdomain: string | null;
-}
 
 /**
  * frizat-fcx.2: every sport's plain facts in one place, looked up instead of branched on. A
  * two-way `sport === 'CFB' ? x : nfl` branch silently treats any other sport as NFL. Mirrors the
  * server's Shared/Models/Sports.
  */
-export const SPORTS: readonly SportDefinition[] = [
-  { sport: 'NFL', key: 'nfl', leagueType: 0, enumName: 'Nfl', subdomain: null },
-  { sport: 'CFB', key: 'cfb', leagueType: 1, enumName: 'Cfb', subdomain: 'cfb' },
-];
+//
+// Each entry: sport (what the app calls it), key (the lowercase key components take, for logos
+// and art), leagueType / enumName (the server's LeagueType value and name, as numeric and string
+// DTO fields carry it), displayName (how a sentence names it), subdomain (the one that serves it;
+// null for the bare domain). The sport types below derive from this table, so a new entry is the
+// only change that adds a sport here.
+export const SPORTS = [
+  { sport: 'NFL', key: 'nfl', leagueType: 0, enumName: 'Nfl', displayName: 'NFL', subdomain: null },
+  { sport: 'CFB', key: 'cfb', leagueType: 1, enumName: 'Cfb', displayName: 'college football', subdomain: 'cfb' },
+] as const satisfies readonly {
+  sport: string; key: string; leagueType: number; enumName: string; displayName: string; subdomain: string | null;
+}[];
+
+export type SportDefinition = (typeof SPORTS)[number];
+export type SportType = SportDefinition['sport'];
+export type SportKey = SportDefinition['key'];
+export type LeagueTypeValue = SportDefinition['leagueType'];
+
+/** The sport served on the bare domain (no subdomain). */
+export const DEFAULT_SPORT: SportType = 'NFL';
 
 export function sportOf(sport: SportType): SportDefinition {
   const definition = SPORTS.find((d) => d.sport === sport);
@@ -32,6 +34,12 @@ export function sportOf(sport: SportType): SportDefinition {
 /** The sport a host serves: the one whose subdomain it starts with, else the bare domain's. */
 export function sportFromHost(hostname: string): SportType {
   const host = hostname.toLowerCase();
-  const bySubdomain = SPORTS.find((d) => d.subdomain !== null && host.startsWith(`${d.subdomain}.`));
-  return (bySubdomain ?? SPORTS.find((d) => d.subdomain === null)!).sport;
+  return SPORTS.find((d) => d.subdomain !== null && host.startsWith(`${d.subdomain}.`))?.sport ?? DEFAULT_SPORT;
+}
+
+/** The sport for a component's lowercase key ('cfb'). */
+export function sportOfKey(key: SportKey): SportType {
+  const definition = SPORTS.find((d) => d.key === key);
+  if (!definition) throw new Error(`No sport definition for ${key}`);
+  return definition.sport;
 }

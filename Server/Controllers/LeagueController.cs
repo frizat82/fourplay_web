@@ -887,8 +887,6 @@ public class LeagueController(
         }).ToList());
     }
 
-    // Each sport's price is in Sports (applied uniformly across all seasons, per explicit product
-    // decision: a live formula, so changing it re-prices every season's cost display).
     private static decimal ComputeLeagueCost(int memberCount, LeagueType leagueType) {
         var (baseCost, perHead) = Sports.Of(leagueType).LeagueCost;
         const int baseMembers = 10;
