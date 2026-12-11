@@ -51,6 +51,40 @@ public class DiscordJobFailureNotifierTests
         return (sut, handler, time);
     }
 
+    // Discord rejects a webhook message over 2000 characters, so an uncapped long error (the
+    // Schedule Check listing many problems) would fail to post and no alert would go out at all.
+    [Fact]
+    public async Task NotifyAsync_CutsALongErrorToFitDiscord_AndSaysSo()
+    {
+        var (sut, handler, _) = Build();
+        var longError = string.Join("\n", Enumerable.Range(1, 200).Select(i => $"ESPN game {i} is in no round"));
+
+        await sut.NotifyAsync("ScheduleCheckJob", "Schedule Check", longError);
+
+        var content = System.Text.Json.JsonDocument.Parse(handler.LastBody!).RootElement.GetProperty("content").GetString()!;
+        Assert.True(content.Length <= 2000, $"{content.Length} characters");
+        Assert.StartsWith("⚠️ **Job failed:** `ScheduleCheckJob`", content);
+        Assert.Contains("ESPN game 1 is in no round", content);
+        Assert.EndsWith("… (cut to fit Discord)", content);
+    }
+
+    [Fact]
+    public async Task NotifyAsync_NeverCutsAnEmojiInHalf()
+    {
+        var (sut, handler, _) = Build();
+        // Pad so an emoji (two UTF-16 units) straddles every possible cut point.
+        foreach (var pad in Enumerable.Range(0, 2))
+        {
+            await sut.NotifyAsync($"Job{pad}", "t", new string('x', 1900 + pad) + string.Concat(Enumerable.Repeat("🏈", 200)));
+
+            // A cut mid-pair leaves a lone surrogate, which the JSON writer turns into U+FFFD: a
+            // garbled character in the alert.
+            var content = System.Text.Json.JsonDocument.Parse(handler.LastBody!).RootElement.GetProperty("content").GetString()!;
+            Assert.True(content.Length <= 2000);
+            Assert.DoesNotContain('�', content);
+        }
+    }
+
     [Fact]
     public async Task NotifyAsync_PostsToWebhook_WhenConfigured()
     {
