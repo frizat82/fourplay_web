@@ -10,14 +10,11 @@ namespace FourPlayWebApp.Server.Services;
 /// sport with no cache, and SportsTests checks every LeagueType has one.
 /// </summary>
 public sealed class LiveScoresSources(IEspnCacheService nfl, ICfbCacheService cfb) {
-    private readonly IReadOnlyDictionary<LeagueType, ILiveScoresSource> _bySport = new Dictionary<LeagueType, ILiveScoresSource> {
-        [LeagueType.Nfl] = nfl,
-        [LeagueType.Cfb] = cfb,
+    public ILiveScoresSource For(LeagueType sport) => sport switch {
+        LeagueType.Nfl => nfl,
+        LeagueType.Cfb => cfb,
+        _ => throw Sports.Unsupported(sport, "live scores source"),
     };
-
-    public ILiveScoresSource For(LeagueType sport) =>
-        _bySport.TryGetValue(sport, out var source) ? source
-            : throw new ArgumentOutOfRangeException(nameof(sport), sport, "No live scores source for this sport");
 
     /// <summary>Every sport's live cache, in Sports order.</summary>
     public IEnumerable<(LeagueType Sport, ILiveScoresSource Source)> All => Sports.All.Select(d => (d.Sport, For(d.Sport)));

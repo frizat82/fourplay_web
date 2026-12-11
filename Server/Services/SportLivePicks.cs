@@ -1,3 +1,4 @@
+using FourPlayWebApp.Shared.Models;
 using FourPlayWebApp.Server.Services.Interfaces;
 using FourPlayWebApp.Server.Services.Repositories.Interfaces;
 using FourPlayWebApp.Shared.Models.Data;
@@ -57,12 +58,9 @@ public sealed class CfbLivePicks(ICfbCurrentSlateService currentSlate, ICfbPicks
 
 /// <summary>Which ISportLivePicks serves each sport. For throws for a sport without one.</summary>
 public sealed class SportLivePicks(NflLivePicks nfl, CfbLivePicks cfb) {
-    private readonly IReadOnlyDictionary<LeagueType, ISportLivePicks> _bySport = new Dictionary<LeagueType, ISportLivePicks> {
-        [LeagueType.Nfl] = nfl,
-        [LeagueType.Cfb] = cfb,
+    public ISportLivePicks For(LeagueType sport) => sport switch {
+        LeagueType.Nfl => nfl,
+        LeagueType.Cfb => cfb,
+        _ => throw Sports.Unsupported(sport, "live picks"),
     };
-
-    public ISportLivePicks For(LeagueType sport) =>
-        _bySport.TryGetValue(sport, out var picks) ? picks
-            : throw new ArgumentOutOfRangeException(nameof(sport), sport, "No live picks source for this sport");
 }
