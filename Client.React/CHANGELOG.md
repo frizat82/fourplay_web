@@ -4,6 +4,9 @@ Notable changes to IV League, most recent first. For admins — see the version 
 
 Format: `## ` release headings and single-line `- ` bullets only — no bold, links, or multi-line/nested bullets. The admin Changelog page renders this with a small hand-rolled parser (`parseChangelog.ts`), not a full Markdown engine; anything outside this subset renders as literal syntax instead of being formatted. A test guards this file against drifting outside the subset.
 
+## 2026-12-11
+- CFB: the CFP National Championship (Mon 1/25, 7:30 PM ET) is now inside its own round, so its spread loads, it scores live and its final saves; CI now checks every ESPN postseason game lands in exactly one round, and the current round no longer switches before its last game is played.
+
 ## 2026-12-03
 - Scores and spreads: ESPN started refusing our server on Dec 2, which stopped live scores and Week 13's spread load; NFL and CFB scoreboards now read from ESPN's site.web.api host, which still answers.
 - Alerts: when ESPN blocks our server (HTTP 403), the spread-job and live-score outage alerts now say "ESPN refused our requests (HTTP 403)" instead of a generic failed-request message, for NFL and CFB.
