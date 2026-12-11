@@ -813,16 +813,14 @@ public class LeagueController(
     private static LeagueType ResolveRequestSport(HttpRequest request) {
         var origin = request.Headers.Origin.FirstOrDefault();
         if (origin is not null && Uri.TryCreate(origin, UriKind.Absolute, out var originUri))
-            return HostIsCfb(originUri.Host) ? LeagueType.Cfb : LeagueType.Nfl;
+            return Sports.FromHost(originUri.Host);
 
         var referer = request.Headers.Referer.FirstOrDefault();
         if (referer is not null && Uri.TryCreate(referer, UriKind.Absolute, out var refererUri))
-            return HostIsCfb(refererUri.Host) ? LeagueType.Cfb : LeagueType.Nfl;
+            return Sports.FromHost(refererUri.Host);
 
-        return HostIsCfb(request.Host.Host) ? LeagueType.Cfb : LeagueType.Nfl;
+        return Sports.FromHost(request.Host.Host);
     }
-
-    private static bool HostIsCfb(string host) => host.StartsWith("cfb.", StringComparison.OrdinalIgnoreCase);
 
     [HttpPut("{leagueId:int}/owner/{newOwnerUserId}")]
     [Authorize(Roles = AppRoles.Administrator)]
@@ -889,11 +887,8 @@ public class LeagueController(
         }).ToList());
     }
 
-    // NFL moved to $200 base / $20 per head; CFB pricing is unchanged. Applied uniformly across all
-    // seasons (no historical cutoff) per explicit product decision — this is a live formula, not a
-    // per-season snapshot, so changing these constants re-prices every season's cost display.
     private static decimal ComputeLeagueCost(int memberCount, LeagueType leagueType) {
-        var (baseCost, perHead) = leagueType == LeagueType.Nfl ? (200, 20) : (100, 10);
+        var (baseCost, perHead) = Sports.Of(leagueType).LeagueCost;
         const int baseMembers = 10;
         return baseCost + Math.Max(0, memberCount - baseMembers) * perHead;
     }

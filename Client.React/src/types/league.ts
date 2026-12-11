@@ -1,4 +1,6 @@
-export type LeagueType = 0 | 1; // 0 = NFL, 1 = CFB
+import type { LeagueTypeValue } from '../services/sports';
+
+export type LeagueType = LeagueTypeValue;
 
 export interface LeagueUserMappingDto {
   id: number;
