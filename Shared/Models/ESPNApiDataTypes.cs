@@ -230,38 +230,10 @@ public class EspnLeague
     public string CalendarStartDate { get; set; }
     [JsonPropertyName("calendarEndDate")]
     public string CalendarEndDate { get; set; }
-    [JsonPropertyName("calendar")]
-    public EspnCalendar[] Calendar { get; set; }
-}
-
-public class EspnCalendar
-{
-    [JsonPropertyName("label")]
-    public string Label { get; set; }
-    [JsonPropertyName("value")]
-    [JsonConverter(typeof(StringToLongConverter))]
-    public long Value { get; set; }
-    [JsonPropertyName("startDate")]
-    public string StartDate { get; set; }
-    [JsonPropertyName("endDate")]
-    public string EndDate { get; set; }
-    [JsonPropertyName("entries")]
-    public CalendarEntry[] Entries { get; set; }
-}
-
-public class CalendarEntry {
-    [JsonPropertyName("label")] public string Label { get; set; }
-
-    [JsonPropertyName("alternateLabel")] public string AlternateLabel { get; set; }
-
-    [JsonPropertyName("detail")] public string Detail { get; set; }
-
-    [JsonPropertyName("value")]
-    [JsonConverter(typeof(StringToLongConverter))]
-    public long Value { get; set; }
-    [JsonPropertyName("startDate")] public DateTimeOffset StartDate { get; set; }
-
-    [JsonPropertyName("endDate")] public DateTimeOffset EndDate { get; set; }
+    // ESPN's "calendar" is deliberately not read: nothing uses it, and its shape differs per sport
+    // (football: weeks with entries; basketball: a list of dates), so mapping it broke basketball
+    // parsing (frizat-fcx.4). Not mapped, it isn't copied into the scoreboards we serve either.
+    // Weeks and rounds come from our control tables, never ESPN's calendar.
 }
 
 public class Logo
@@ -288,9 +260,9 @@ public class LeagueSeason
     public string StartDate { get; set; }
     [JsonPropertyName("endDate")]
     public string EndDate { get; set; }
+    // "2026" for football, "2025-26" for basketball (frizat-fcx.4): text, not a number.
     [JsonPropertyName("displayName")]
-    [JsonConverter(typeof(StringToLongConverter))]
-    public long DisplayName { get; set; }
+    public string? DisplayName { get; set; }
     [JsonPropertyName("type")]
     public SeasonType Type { get; set; }
 }

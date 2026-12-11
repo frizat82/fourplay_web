@@ -72,6 +72,9 @@ builder.Services.AddSingleton<EspnDayCache>();
 builder.Services.AddHttpClient<IEspnCoreOddsService, EspnCoreOddsService>(EspnHttpClients.ConfigureOdds);
 builder.Services.AddHttpClient<IEspnApiService, EspnApiService>(EspnHttpClients.ConfigureScoreboard);
 builder.Services.AddHttpClient<ICfbApiService, CfbApiService>(EspnHttpClients.ConfigureScoreboard);
+// frizat-fcx.4: men's college basketball (NCAA Tournament), same ESPN host and User-Agent.
+builder.Services.AddHttpClient<ICbbApiService, CbbApiService>(EspnHttpClients.ConfigureScoreboard);
+builder.Services.AddSingleton<ICbbLiveScoreFetcher, CbbLiveScoreFetcher>();
 var isDemoMode = builder.Configuration["DEMO_MODE"] == "true";
 var isDemoReplayMode = builder.Configuration["DEMO_REPLAY_MODE"] == "true";
 var seedsDemoData = isDemoMode || isDemoReplayMode;

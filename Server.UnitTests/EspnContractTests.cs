@@ -45,6 +45,36 @@ public class EspnContractTests
         new(BuildEspnHttpClient(EspnHttpClients.ConfigureScoreboard),
             new LoggerFactory().CreateLogger<CfbApiService>(), dayCache);
 
+    internal static CbbApiService BuildCbbApiService(EspnDayCache? dayCache = null) =>
+        new(BuildEspnHttpClient(EspnHttpClients.ConfigureScoreboard),
+            new LoggerFactory().CreateLogger<CbbApiService>(), dayCache);
+
+    // frizat-fcx.4: the 2026 men's tournament, Thursday's Round of 64 (16 games). groups=100 must
+    // return only tournament games, in ESPN's wire shape.
+    [Fact]
+    public async Task CbbScoreboard_TournamentDay_ReturnsOnlyThatDaysTournamentGames()
+    {
+        var scores = await BuildCbbApiService().GetTournamentGamesAsync(new DateOnly(2026, 3, 19), new DateOnly(2026, 3, 19));
+
+        Assert.NotNull(scores?.Events);
+        Assert.Equal(16, scores!.Events!.Length);
+        Assert.All(scores.Events, e => {
+            Assert.Equal(3, e.Season.Type); // postseason
+            Assert.Equal(2026, e.Season.Year);
+            Assert.Equal(2, e.Competitions.Single().Competitors.Length);
+        });
+    }
+
+    // The 2026 title game (MICH vs CONN, tipped 2026-04-07T00:50Z): DraftKings (provider 100) odds.
+    [Fact]
+    public async Task CbbOdds_TitleGame_DeserializesRealWireShape()
+    {
+        var odds = await BuildOddsService().GetCbbEventsWithOddsAsync(401856600, 100);
+
+        Assert.NotNull(odds);
+        Assert.Equal(-6.5, odds!.Spread); // MICH -6.5, as ESPN listed it
+    }
+
     private static EspnCoreOddsService BuildOddsService() =>
         new(BuildEspnHttpClient(EspnHttpClients.ConfigureOdds));
 

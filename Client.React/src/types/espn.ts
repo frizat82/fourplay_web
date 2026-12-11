@@ -118,7 +118,7 @@ export interface LeagueSeason {
   year: number;
   startDate: string;
   endDate: string;
-  displayName: number;
+  displayName: string | null; // "2026" for football, "2025-26" for basketball
   type: SeasonType;
 }
 

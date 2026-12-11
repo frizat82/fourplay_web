@@ -22,6 +22,73 @@ namespace FourPlayWebApp.Server.Migrations
 
             NpgsqlModelBuilderExtensions.UseIdentityByDefaultColumns(modelBuilder);
 
+            modelBuilder.Entity("FourPlayWebApp.Server.Models.Data.CbbSeasonWeekConfig", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<int>("Id"));
+
+                    b.Property<bool>("InScopeIvLeague")
+                        .HasColumnType("boolean");
+
+                    b.Property<bool>("IsPostSeason")
+                        .HasColumnType("boolean");
+
+                    b.Property<int?>("IvLeagueWeekNumber")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("RequiredPicks")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("ScoringFormat")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<int>("Season")
+                        .HasColumnType("integer");
+
+                    b.Property<DateTime>("SpreadLockDatetime")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTime>("WeekEndDatetime")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("WeekLabel")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<string>("WeekNotes")
+                        .HasColumnType("text");
+
+                    b.Property<DateTime>("WeekStartDatetime")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("WeekType")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("Season", "IvLeagueWeekNumber")
+                        .IsUnique()
+                        .HasFilter("\"IvLeagueWeekNumber\" IS NOT NULL");
+
+                    b.ToTable("CbbSeasonWeekConfigs", t =>
+                        {
+                            t.HasCheckConstraint("CK_CbbSeasonWeekConfigs_InScope", "\"InScopeIvLeague\" = (\"IvLeagueWeekNumber\" IS NOT NULL)");
+
+                            t.HasCheckConstraint("CK_CbbSeasonWeekConfigs_IsPostSeason", "\"IsPostSeason\" = (\"WeekType\" IN ('ConferenceChampionships', 'Playoff'))");
+
+                            t.HasCheckConstraint("CK_CbbSeasonWeekConfigs_RequiredPicks", "(\"InScopeIvLeague\" AND \"RequiredPicks\" BETWEEN 1 AND 4) OR (NOT \"InScopeIvLeague\" AND \"RequiredPicks\" = 0)");
+
+                            t.HasCheckConstraint("CK_CbbSeasonWeekConfigs_ScoringFormat", "(\"ScoringFormat\" = 'Standard' AND \"RequiredPicks\" = 4) OR (\"ScoringFormat\" = 'Divisional' AND \"RequiredPicks\" = 3) OR (\"ScoringFormat\" = 'Conference' AND \"RequiredPicks\" = 2) OR (\"ScoringFormat\" = 'Final' AND \"RequiredPicks\" = 1) OR (\"ScoringFormat\" = 'None' AND \"RequiredPicks\" = 0)");
+
+                            t.HasCheckConstraint("CK_CbbSeasonWeekConfigs_WeekLabel", "\"WeekLabel\" <> ''");
+                        });
+                });
+
             modelBuilder.Entity("FourPlayWebApp.Server.Models.Data.CfbRanking", b =>
                 {
                     b.Property<int>("Id")

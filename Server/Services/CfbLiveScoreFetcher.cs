@@ -52,12 +52,8 @@ public class CfbLiveScoreFetcher(ICfbApiService cfbApi, IServiceProvider service
 
     private async Task<EspnScores?> FetchCfpAsync(CfbSeasonWeekConfig slate) {
         // CFP: week=999 ESPN bucket returns all CFP games; filter to this round by date
-        var scoreboard = await cfbApi.GetCfpGamesAsync();
-        if (scoreboard?.Events is null) return null;
-
-        var events = GameHelpers.FilterEventsToDateWindow(scoreboard.Events, slate.StartUtc, slate.EndUtc);
-
-        return events.Length == 0 ? null : GameHelpers.WithEvents(scoreboard, events);
+        return GameHelpers.Keep(await cfbApi.GetCfpGamesAsync(),
+            games => GameHelpers.FilterEventsToDateWindow(games, slate.StartUtc, slate.EndUtc));
     }
 
     private async Task<EspnScores?> FetchRegularSeasonAsync(CfbSeasonWeekConfig slate) {
@@ -75,11 +71,7 @@ public class CfbLiveScoreFetcher(ICfbApiService cfbApi, IServiceProvider service
         // premise is "don't fully trust ESPN's own bucketing," so don't trust the dates= query param
         // to be honored perfectly either (e.g. a timezone-boundary edge case on a late-night/West
         // Coast kickoff). Same date-window filter FetchCfpAsync already applies above.
-        var scoreboard = await cfbApi.GetScoresByDateRangeAsync(slate.WeekStartDate, slate.WeekEndDate);
-        if (scoreboard?.Events is null) return null;
-
-        var events = GameHelpers.FilterEventsToDateWindow(scoreboard.Events, slate.StartUtc, slate.EndUtc);
-
-        return events.Length == 0 ? null : GameHelpers.WithEvents(scoreboard, events);
+        return GameHelpers.Keep(await cfbApi.GetScoresByDateRangeAsync(slate.WeekStartDate, slate.WeekEndDate),
+            games => GameHelpers.FilterEventsToDateWindow(games, slate.StartUtc, slate.EndUtc));
     }
 }

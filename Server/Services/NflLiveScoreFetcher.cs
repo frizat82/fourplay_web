@@ -10,10 +10,7 @@ public class NflLiveScoreFetcher(IEspnApiService espnApi) : INflLiveScoreFetcher
         var startDate = DateOnly.FromDateTime(week.WeekStartDatetime);
         var endDate = DateOnly.FromDateTime(week.WeekEndDatetime);
 
-        var scoreboard = await espnApi.GetScoresByDateRangeAsync(startDate, endDate, week.IsPostSeason);
-        if (scoreboard?.Events is null) return null;
-
-        var events = GameHelpers.FilterEventsToDateWindow(scoreboard.Events, week.WeekStartDatetime, week.WeekEndDatetime);
-        return events.Length == 0 ? null : GameHelpers.WithEvents(scoreboard, events);
+        return GameHelpers.Keep(await espnApi.GetScoresByDateRangeAsync(startDate, endDate, week.IsPostSeason),
+            games => GameHelpers.FilterEventsToDateWindow(games, week.WeekStartDatetime, week.WeekEndDatetime));
     }
 }

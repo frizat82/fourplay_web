@@ -8,4 +8,6 @@ public interface IEspnCoreOddsService
     Task<EspnCoreOddsItem?> GetEventsWithOddsAsync(int eventId, int providerId);
     Task<EspnCoreOddsApiResponse?> GetCfbEventsWithOddsAsync(int eventId);
     Task<EspnCoreOddsItem?> GetCfbEventsWithOddsAsync(int eventId, int providerId);
+    Task<EspnCoreOddsApiResponse?> GetCbbEventsWithOddsAsync(int eventId);
+    Task<EspnCoreOddsItem?> GetCbbEventsWithOddsAsync(int eventId, int providerId);
 }
