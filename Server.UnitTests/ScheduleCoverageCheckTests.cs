@@ -13,16 +13,12 @@ namespace FourPlayWebApp.Server.UnitTests;
 public class ScheduleCoverageCheckTests {
     private static readonly DateTimeOffset Now = new(2026, 12, 11, 12, 0, 0, TimeSpan.Zero);
 
-    private sealed class FixedTime(DateTimeOffset now) : TimeProvider {
-        public override DateTimeOffset GetUtcNow() => now;
-    }
-
     private readonly IEspnApiService _nflApi = Substitute.For<IEspnApiService>();
     private readonly INflLiveScoreFetcher _nflFetcher = Substitute.For<INflLiveScoreFetcher>();
     private readonly ICfbApiService _cfbApi = Substitute.For<ICfbApiService>();
     private readonly ICfbLiveScoreFetcher _cfbFetcher = Substitute.For<ICfbLiveScoreFetcher>();
 
-    private ScheduleCoverageCheck Check() => new(_nflApi, _nflFetcher, _cfbApi, _cfbFetcher, new FixedTime(Now));
+    private ScheduleCoverageCheck Check() => new(_nflApi, _nflFetcher, _cfbApi, _cfbFetcher, new FakeTimeProvider(Now));
 
     private static Event Game(string id, DateTime kickoff, int season) => new() {
         Id = id,

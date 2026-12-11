@@ -41,8 +41,8 @@ public class DiscordJobFailureNotifier(
             return;
         }
 
-        var payload = new DiscordWebhookPayload(
-            $"⚠️ **Job failed:** `{jobName}`\nTrigger: `{triggerName}`\nError: {errorMessage}");
+        var payload = new DiscordWebhookPayload(FitDiscord(
+            $"⚠️ **Job failed:** `{jobName}`\nTrigger: `{triggerName}`\nError: {errorMessage}"));
 
         try
         {
@@ -58,6 +58,14 @@ public class DiscordJobFailureNotifier(
 
         _lastAlerted[jobName] = now;
     }
+
+    // Discord rejects a webhook message over 2000 characters; an uncapped long error would fail to
+    // post, and no alert would go out at all.
+    private const int DiscordMaxContent = 2000;
+    private const string CutMarker = "… (cut to fit Discord)";
+
+    private static string FitDiscord(string content) =>
+        content.Length <= DiscordMaxContent ? content : content[..(DiscordMaxContent - CutMarker.Length)] + CutMarker;
 
     private record DiscordWebhookPayload(string Content);
 }

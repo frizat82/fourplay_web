@@ -29,7 +29,7 @@ public class ControlTableScheduleContractTests(PostgresFixture postgres) {
 
     [Fact]
     public async Task EveryCfpGameOnEspn_LandsInExactlyOneCfpRound() {
-        var slates = (await new CfbRepository(postgres.Factory()).GetAllSlatesAsync()).ToList();
+        var slates = await new CfbRepository(postgres.Factory()).GetAllSlatesAsync();
 
         AssertSound(await LiveCheck().CheckCfbAsync(slates));
     }

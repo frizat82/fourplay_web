@@ -13,17 +13,13 @@ namespace FourPlayWebApp.Server.UnitTests;
 // frizat-hfv: the daily prod job runs ScheduleCoverageCheck on prod's own rows and fails (so
 // JobFailureAlertListener alerts the job-failure Discord channel) when anything's wrong.
 public class ScheduleCheckJobTests {
-    private sealed class FixedTime(DateTimeOffset now) : TimeProvider {
-        public override DateTimeOffset GetUtcNow() => now;
-    }
-
     private readonly ILeagueRepository _leagueRepo = Substitute.For<ILeagueRepository>();
     private readonly ICfbRepository _cfbRepo = Substitute.For<ICfbRepository>();
 
     private ScheduleCheckJob Job() => new(_leagueRepo, _cfbRepo, new ScheduleCoverageCheck(
         Substitute.For<IEspnApiService>(), Substitute.For<INflLiveScoreFetcher>(),
         Substitute.For<ICfbApiService>(), Substitute.For<ICfbLiveScoreFetcher>(),
-        new FixedTime(new DateTimeOffset(2026, 12, 11, 12, 0, 0, TimeSpan.Zero))));
+        new FakeTimeProvider(new DateTimeOffset(2026, 12, 11, 12, 0, 0, TimeSpan.Zero))));
 
     private static NflSeasonWeekConfig Week(string label, DateTime start, DateTime spreadLock) => new() {
         Season = 2026, WeekLabel = label, WeekType = WeekType.RegularSeason, ScoringFormat = ScoringFormat.Standard,

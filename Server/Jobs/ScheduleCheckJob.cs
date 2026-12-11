@@ -15,7 +15,7 @@ namespace FourPlayWebApp.Server.Jobs;
 public class ScheduleCheckJob(ILeagueRepository leagueRepository, ICfbRepository cfbRepository, ScheduleCoverageCheck check) : IJob {
     public async Task Execute(IJobExecutionContext context) {
         var problems = (await check.CheckNflAsync(await leagueRepository.GetNflSeasonWeekConfigsAsync()))
-            .Concat(await check.CheckCfbAsync((await cfbRepository.GetAllSlatesAsync()).ToList()))
+            .Concat(await check.CheckCfbAsync(await cfbRepository.GetAllSlatesAsync()))
             .ToList();
         if (problems.Count > 0)
             throw new JobExecutionException($"Schedule check found {problems.Count} problem(s):\n{string.Join("\n", problems)}");
