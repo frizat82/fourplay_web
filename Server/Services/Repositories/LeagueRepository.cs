@@ -1,3 +1,4 @@
+using FourPlayWebApp.Shared.Models;
 using FourPlayWebApp.Server.Data;
 using FourPlayWebApp.Server.Models.Data;
 using FourPlayWebApp.Server.Models.Identity;
@@ -362,7 +363,7 @@ public class LeagueRepository(IDbContextFactory<ApplicationDbContext> dbContextF
     public async Task<Dictionary<int, int>> GetLeagueMemberCountsAsync(int season) {
         await using var db = await dbContextFactory.CreateDbContextAsync();
         var result = new Dictionary<int, int>();
-        foreach (var sport in new[] { LeagueType.Nfl, LeagueType.Cfb }) {
+        foreach (var sport in Sports.All.Select(d => d.Sport)) {
             var range = await GetSeasonDateRangeAsync(season, sport);
             if (range is null) continue;
             var (start, end) = range.Value;
@@ -396,11 +397,13 @@ public class LeagueRepository(IDbContextFactory<ApplicationDbContext> dbContextF
             // same day.
             var end = weeks.Max(w => w.WeekEndDate).ToDateTime(TimeOnly.MaxValue, DateTimeKind.Utc);
             return (start, end);
-        } else {
+        }
+        if (leagueType == LeagueType.Nfl) {
             var weeks = (await ScheduleCache.NflWeekConfigRowsAsync(cache, dbContextFactory)).Where(c => c.Season == season).ToList();
             if (weeks.Count == 0) return null;
             return (weeks.Min(w => w.WeekStartDatetime), weeks.Max(w => w.WeekEndDatetime));
         }
+        throw Sports.Unsupported(leagueType, "season dates");
     }
 
     // Add operations
