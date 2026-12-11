@@ -43,7 +43,11 @@ public static class SeasonWindowResolver {
             break;
         }
 
-        if (next is not null && now >= next.Value.SpreadLockDatetime - EarlyActivationWindow)
+        // frizat-g0s: the head start also waits for the round being played to end, so back-to-back
+        // rounds don't switch while the earlier round still has games to play. Rounds can't overlap
+        // (ControlTableSchedule.Validate), so the next round has no games while this one finishes.
+        if (next is not null && now >= next.Value.SpreadLockDatetime - EarlyActivationWindow
+            && (lastStarted is null || now >= lastStarted.Value.End))
             return next;
 
         // Bootstrap: nothing has ever started (app's very first season, pre-launch) — fall
