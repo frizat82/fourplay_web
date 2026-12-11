@@ -9,13 +9,12 @@ namespace FourPlayWebApp.Server.Services;
 /// in ScoresChangedWatcher.
 /// </summary>
 public class LivePickNotificationWatcher(
-    IEspnCacheService espnCache,
-    ICfbCacheService cfbCache,
+    LiveScoresSources liveScores,
     IServiceScopeFactory scopeFactory,
     IConfiguration configuration,
     ILogger<LivePickNotificationWatcher> logger)
     // Kill switch: disable without a deploy if real-world cost turns out worse than expected.
-    : ScoresChangedWatcher(espnCache, cfbCache, configuration, "LIVE_PICK_NOTIFICATIONS_ENABLED", logger)
+    : ScoresChangedWatcher(liveScores, configuration, "LIVE_PICK_NOTIFICATIONS_ENABLED", logger)
 {
     protected override async Task OnScoresChangedAsync(LeagueType sport, ILiveScoresSource source, CancellationToken stoppingToken)
     {

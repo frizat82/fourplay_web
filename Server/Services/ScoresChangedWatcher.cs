@@ -20,8 +20,7 @@ public abstract class ScoresChangedWatcher : BackgroundService
     private readonly SportFeed[] _feeds;
 
     protected ScoresChangedWatcher(
-        IEspnCacheService espnCache,
-        ICfbCacheService cfbCache,
+        LiveScoresSources liveScores,
         IConfiguration configuration,
         string killSwitchKey,
         ILogger logger)
@@ -29,7 +28,7 @@ public abstract class ScoresChangedWatcher : BackgroundService
         _logger = logger;
         _killSwitchKey = killSwitchKey;
         _enabled = configuration.GetValue(killSwitchKey, true);
-        _feeds = [new SportFeed(LeagueType.Nfl, espnCache), new SportFeed(LeagueType.Cfb, cfbCache)];
+        _feeds = liveScores.All.Select(s => new SportFeed(s.Sport, s.Source)).ToArray();
     }
 
     /// <summary>One sport's scoreboard changed (one call per coalesced burst, never concurrently for a sport).</summary>

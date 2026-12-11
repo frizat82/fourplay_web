@@ -1,5 +1,7 @@
 using FourPlayWebApp.Server.Jobs;
 using FourPlayWebApp.Server.Services;
+using FourPlayWebApp.Server.Services.Interfaces;
+using FourPlayWebApp.Server.Services.Repositories.Interfaces;
 using FourPlayWebApp.Shared.Helpers.Extensions;
 using FourPlayWebApp.Shared.Models;
 using FourPlayWebApp.Shared.Models.Enum;
@@ -36,6 +38,23 @@ public class SportsTests {
 
         Assert.Null(store.Exchange(sport, mine));
         Assert.Same(mine, store.Exchange(sport, new EspnScores()));
+    }
+
+    [Theory]
+    [MemberData(nameof(EverySport))]
+    public void EverySport_HasALiveScoresSource(LeagueType sport) {
+        var sources = new LiveScoresSources(NSubstitute.Substitute.For<IEspnCacheService>(), NSubstitute.Substitute.For<ICfbCacheService>());
+        Assert.NotNull(sources.For(sport));
+        Assert.Single(sources.All, s => s.Sport == sport);
+    }
+
+    [Theory]
+    [MemberData(nameof(EverySport))]
+    public void EverySport_HasLivePicks(LeagueType sport) {
+        var picks = new SportLivePicks(
+            new NflLivePicks(NSubstitute.Substitute.For<INflCurrentWeekService>(), NSubstitute.Substitute.For<ILeagueRepository>()),
+            new CfbLivePicks(NSubstitute.Substitute.For<ICfbCurrentSlateService>(), NSubstitute.Substitute.For<ICfbPicksRepository>(), NSubstitute.Substitute.For<ICfbRepository>()));
+        Assert.NotNull(picks.For(sport));
     }
 
     [Theory]
