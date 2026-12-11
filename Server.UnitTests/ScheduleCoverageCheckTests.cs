@@ -12,8 +12,8 @@ namespace FourPlayWebApp.Server.UnitTests;
 // frizat-hfv: the check the daily prod job and the CI contract tests share. ESPN is substituted
 // here; ControlTableScheduleContractTests runs the same check against live ESPN.
 public class ScheduleCoverageCheckTests {
-    // During the CFP and two days before the NFL's Wild Card: both postseasons are near.
-    private static readonly DateTimeOffset InPostseason = new(2027, 1, 11, 12, 0, 0, TimeSpan.Zero);
+    // During the CFP and the day before the NFL's Wild Card: both postseasons are within a week.
+    private static readonly DateTimeOffset InPostseason = new(2027, 1, 12, 12, 0, 0, TimeSpan.Zero);
 
     private readonly IEspnApiService _nflApi = Substitute.For<IEspnApiService>();
     private readonly INflLiveScoreFetcher _nflFetcher = Substitute.For<INflLiveScoreFetcher>();
@@ -165,10 +165,10 @@ public class ScheduleCoverageCheckTests {
     }
 
     [Fact]
-    public async Task Nfl_DoesNotAskEspn_WhileThePostseasonIsMoreThan30DaysAway() {
-        var earlyDecember = new DateTimeOffset(2026, 12, 1, 12, 0, 0, TimeSpan.Zero);
+    public async Task Nfl_AsksEspnOnlyInTheWeekBeforeThePostseason() {
+        var eightDaysOut = new DateTimeOffset(2027, 1, 5, 5, 0, 0, TimeSpan.Zero); // Wild Card starts 1/13 05:00Z
 
-        Assert.Empty(await Check(earlyDecember).CheckNflAsync([WildCard, Divisional]));
+        Assert.Empty(await Check(eightDaysOut).CheckNflAsync([WildCard, Divisional]));
         await _nflApi.DidNotReceiveWithAnyArgs().GetScoresByDateRangeAsync(default, default, default);
     }
 
@@ -184,7 +184,7 @@ public class ScheduleCoverageCheckTests {
 
     [Fact]
     public async Task Nfl_ValidatesEveryRowOfASeasonThatIsNotOver() {
-        var week18 = Week("Week 18", Utc(2027, 1, 5, 5), Utc(2027, 1, 12, 4, 59));
+        var week18 = Week("Week 18", Utc(2027, 1, 12, 5), Utc(2027, 1, 19, 4, 59));
         week18.WeekType = WeekType.RegularSeason;
         week18.SpreadLockDatetime = Utc(2026, 12, 1); // before its own week
 

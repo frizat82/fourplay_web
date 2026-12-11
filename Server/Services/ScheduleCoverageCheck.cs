@@ -18,9 +18,9 @@ namespace FourPlayWebApp.Server.Services;
 public sealed class ScheduleCoverageCheck(
     IEspnApiService nflApi, INflLiveScoreFetcher nflFetcher,
     ICfbApiService cfbApi, ICfbLiveScoreFetcher cfbFetcher, TimeProvider time) {
-    /// <summary>ESPN is only asked about a postseason this close to its first round: its games
-    /// aren't published long before, and asking daily from September would be wasted requests.</summary>
-    public static readonly TimeSpan PostseasonLead = TimeSpan.FromDays(30);
+    /// <summary>ESPN is only asked about a postseason in the week before its first round (and through
+    /// it): that still leaves days to fix a row before the first lock, without daily wasted requests.</summary>
+    public static readonly TimeSpan PostseasonLead = TimeSpan.FromDays(7);
     private static readonly TimeSpan ListBefore = TimeSpan.FromDays(7);
     private static readonly TimeSpan ListAfter = TimeSpan.FromDays(14);
 
