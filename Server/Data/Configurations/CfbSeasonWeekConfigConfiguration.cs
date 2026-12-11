@@ -10,22 +10,6 @@ public class CfbSeasonWeekConfigConfiguration : IEntityTypeConfiguration<CfbSeas
     {
         entity.HasKey(e => e.Id);
         WeekRuleChecks.Configure(entity, "CfbSeasonWeekConfigs");
-
-        // One row per week number per season — mirrors NflSeasonWeekConfigs' (Season, WeekId). A
-        // skipped week has no number, so it's left out.
-        entity.HasIndex(e => new { e.Season, e.IvLeagueWeekNumber })
-            .IsUnique()
-            .HasFilter("\"IvLeagueWeekNumber\" IS NOT NULL");
-
-        entity.ToTable(t => {
-            // InScopeIvLeague is the one skip flag: an in-scope week has a number, a skipped one doesn't.
-            t.HasCheckConstraint("CK_CfbSeasonWeekConfigs_InScope", "\"InScopeIvLeague\" = (\"IvLeagueWeekNumber\" IS NOT NULL)");
-            // frizat-d47: a real round asks for 1-4 picks; only a skipped week carries 0. A typo'd or
-            // forgotten count fails the insert rather than silently capping a slate at 0.
-            t.HasCheckConstraint("CK_CfbSeasonWeekConfigs_RequiredPicks",
-                "(\"InScopeIvLeague\" AND \"RequiredPicks\" BETWEEN 1 AND 4) OR (NOT \"InScopeIvLeague\" AND \"RequiredPicks\" = 0)");
-            // Every screen and push names the round by this — never blank (frizat-d47).
-            t.HasCheckConstraint("CK_CfbSeasonWeekConfigs_WeekLabel", "\"WeekLabel\" <> ''");
-        });
+        WeekRuleChecks.ConfigureNumberedRounds(entity, "CfbSeasonWeekConfigs");
     }
 }

@@ -28,7 +28,7 @@ public class EspnCoreOddsService(HttpClient httpClient) : IEspnCoreOddsService {
         try {
             return JsonSerializer.Deserialize<T>(await httpClient.GetStringAsync(url), _options);
         } catch (Exception e) {
-            Log.Error(e, "Error fetching odds from {Url}", url);
+            Log.Error(e, "Error fetching {League} odds for event {EventId} provider {ProviderId}", league, eventId, providerId);
             return null;
         }
     }

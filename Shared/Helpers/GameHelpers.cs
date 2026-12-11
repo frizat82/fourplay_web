@@ -23,6 +23,16 @@ public static class GameHelpers {
         return events.Where(e => e.Competitions.FirstOrDefault() is { } comp && comp.Date >= from && comp.Date <= to).ToArray();
     }
 
+    /// <summary>
+    /// A scoreboard narrowed to the games <paramref name="keep"/> picks: null when ESPN had nothing,
+    /// or none are kept. The one shape every live fetcher (NFL, CFB, CFP, CBB) returns.
+    /// </summary>
+    public static EspnScores? Keep(EspnScores? scoreboard, Func<IEnumerable<Event>, Event[]> keep) {
+        if (scoreboard?.Events is null) return null;
+        var games = keep(scoreboard.Events);
+        return games.Length == 0 ? null : WithEvents(scoreboard, games);
+    }
+
     public static EspnScores WithEvents(EspnScores source, Event[] events) => new() {
         Leagues = source.Leagues,
         Season  = source.Season,

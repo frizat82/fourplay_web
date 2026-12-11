@@ -84,7 +84,7 @@ public class CbbEspnTests {
             WeekStartDatetime = Utc(3, 18, 10), WeekEndDatetime = Utc(3, 20, 9, 59).AddSeconds(59), SpreadLockDatetime = Utc(3, 18, 10),
         };
         var api = Substitute.For<ICbbApiService>();
-        api.GetTournamentGamesAsync(new DateOnly(2027, 3, 18), new DateOnly(2027, 3, 20)).Returns(new EspnScores {
+        api.GetTournamentGamesAsync(new DateOnly(2027, 3, 18), new DateOnly(2027, 3, 19)).Returns(new EspnScores {
             Events = [Game("thu", Utc(3, 18, 16, 15)), Game("fri-late", Utc(3, 20, 2, 30)), Game("sat-r32", Utc(3, 20, 16, 10))],
         });
 

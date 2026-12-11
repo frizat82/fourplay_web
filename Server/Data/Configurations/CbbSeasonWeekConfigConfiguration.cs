@@ -12,16 +12,6 @@ public class CbbSeasonWeekConfigConfiguration : IEntityTypeConfiguration<CbbSeas
     {
         entity.HasKey(e => e.Id);
         WeekRuleChecks.Configure(entity, "CbbSeasonWeekConfigs");
-
-        entity.HasIndex(e => new { e.Season, e.IvLeagueWeekNumber })
-            .IsUnique()
-            .HasFilter("\"IvLeagueWeekNumber\" IS NOT NULL");
-
-        entity.ToTable(t => {
-            t.HasCheckConstraint("CK_CbbSeasonWeekConfigs_InScope", "\"InScopeIvLeague\" = (\"IvLeagueWeekNumber\" IS NOT NULL)");
-            t.HasCheckConstraint("CK_CbbSeasonWeekConfigs_RequiredPicks",
-                "(\"InScopeIvLeague\" AND \"RequiredPicks\" BETWEEN 1 AND 4) OR (NOT \"InScopeIvLeague\" AND \"RequiredPicks\" = 0)");
-            t.HasCheckConstraint("CK_CbbSeasonWeekConfigs_WeekLabel", "\"WeekLabel\" <> ''");
-        });
+        WeekRuleChecks.ConfigureNumberedRounds(entity, "CbbSeasonWeekConfigs");
     }
 }

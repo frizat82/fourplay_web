@@ -24,6 +24,23 @@ internal static class WeekRuleChecks {
         });
     }
 
+    // frizat-fcx.1: the tables whose rounds carry an IvLeagueWeekNumber (CFB, CBB), where a gap
+    // between rounds is a row with no number. Index and constraint names are per table.
+    public static void ConfigureNumberedRounds<T>(EntityTypeBuilder<T> entity, string table) where T : class, IControlTableWeek {
+        // One row per round number per season; a gap has no number, so it's left out.
+        entity.HasIndex("Season", "IvLeagueWeekNumber").IsUnique().HasFilter("\"IvLeagueWeekNumber\" IS NOT NULL");
+        entity.ToTable(t => {
+            // InScopeIvLeague is the one skip flag: an in-scope round has a number, a gap doesn't.
+            t.HasCheckConstraint($"CK_{table}_InScope", "\"InScopeIvLeague\" = (\"IvLeagueWeekNumber\" IS NOT NULL)");
+            // frizat-d47: a real round asks for 1-4 picks; only a gap carries 0. A typo'd or
+            // forgotten count fails the insert rather than silently capping a round at 0.
+            t.HasCheckConstraint($"CK_{table}_RequiredPicks",
+                "(\"InScopeIvLeague\" AND \"RequiredPicks\" BETWEEN 1 AND 4) OR (NOT \"InScopeIvLeague\" AND \"RequiredPicks\" = 0)");
+            // Every screen and push names the round by this — never blank (frizat-d47).
+            t.HasCheckConstraint($"CK_{table}_WeekLabel", "\"WeekLabel\" <> ''");
+        });
+    }
+
     public const string IsPostSeasonMatchesWeekType =
         "\"IsPostSeason\" = (\"WeekType\" IN ('ConferenceChampionships', 'Playoff'))";
 }

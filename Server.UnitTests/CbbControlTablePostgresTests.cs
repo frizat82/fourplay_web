@@ -2,6 +2,7 @@ using FourPlayWebApp.Server.Models.Data;
 using FourPlayWebApp.Server.Services;
 using FourPlayWebApp.Shared.Models.Enum;
 using Microsoft.EntityFrameworkCore;
+using Npgsql;
 using Xunit;
 
 namespace FourPlayWebApp.Server.UnitTests;
@@ -82,6 +83,9 @@ public class CbbControlTablePostgresTests(PostgresFixture postgres) {
                 '1999-03-18 10:00Z', '1999-03-20 09:59:59Z', '1999-03-18 10:00Z', {postseason}, {picks})
             """;
 
-        await Assert.ThrowsAnyAsync<Exception>(() => db.Database.ExecuteSqlRawAsync(bad));
+        // A check constraint, specifically: not any error (a typo'd statement would also throw).
+        var violation = await Assert.ThrowsAsync<PostgresException>(() => db.Database.ExecuteSqlRawAsync(bad));
+        Assert.Equal(PostgresErrorCodes.CheckViolation, violation.SqlState);
+        Assert.StartsWith("CK_CbbSeasonWeekConfigs_", violation.ConstraintName);
     }
 }

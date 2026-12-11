@@ -230,40 +230,10 @@ public class EspnLeague
     public string CalendarStartDate { get; set; }
     [JsonPropertyName("calendarEndDate")]
     public string CalendarEndDate { get; set; }
-    // Unread, and shaped per sport: football sends objects with entries, basketball sends a list
-    // of dates (frizat-fcx.4). Kept raw so neither breaks parsing the whole scoreboard.
-    [JsonPropertyName("calendar")]
-    public JsonElement? Calendar { get; set; }
-}
-
-public class EspnCalendar
-{
-    [JsonPropertyName("label")]
-    public string Label { get; set; }
-    [JsonPropertyName("value")]
-    [JsonConverter(typeof(StringToLongConverter))]
-    public long Value { get; set; }
-    [JsonPropertyName("startDate")]
-    public string StartDate { get; set; }
-    [JsonPropertyName("endDate")]
-    public string EndDate { get; set; }
-    [JsonPropertyName("entries")]
-    public CalendarEntry[] Entries { get; set; }
-}
-
-public class CalendarEntry {
-    [JsonPropertyName("label")] public string Label { get; set; }
-
-    [JsonPropertyName("alternateLabel")] public string AlternateLabel { get; set; }
-
-    [JsonPropertyName("detail")] public string Detail { get; set; }
-
-    [JsonPropertyName("value")]
-    [JsonConverter(typeof(StringToLongConverter))]
-    public long Value { get; set; }
-    [JsonPropertyName("startDate")] public DateTimeOffset StartDate { get; set; }
-
-    [JsonPropertyName("endDate")] public DateTimeOffset EndDate { get; set; }
+    // ESPN's "calendar" is deliberately not read: nothing uses it, and its shape differs per sport
+    // (football: weeks with entries; basketball: a list of dates), so mapping it broke basketball
+    // parsing (frizat-fcx.4). Not mapped, it isn't copied into the scoreboards we serve either.
+    // Weeks and rounds come from our control tables, never ESPN's calendar.
 }
 
 public class Logo
