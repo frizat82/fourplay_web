@@ -11,13 +11,9 @@ using ILogger = Microsoft.Extensions.Logging.ILogger;
 namespace FourPlayWebApp.Server.Services;
 
 public class LivePickTransitionService(
-    IEspnCacheService espnCache,
-    ICfbCacheService cfbCache,
-    INflCurrentWeekService nflCurrentWeek,
-    ICfbCurrentSlateService cfbCurrentSlate,
+    LiveScoresSources liveScores,
+    SportLivePicks sportLivePicks,
     ILeagueRepository leagueRepository,
-    ICfbPicksRepository cfbPicksRepository,
-    ICfbRepository cfbRepository,
     IPickLiveNotificationStateService stateService,
     ITeamLiveNotificationStateService teamStateService,
     INotificationPreferencesService preferencesService,
@@ -26,8 +22,6 @@ public class LivePickTransitionService(
     TimeProvider timeProvider,
     ILogger<LivePickTransitionService> logger) : ILivePickTransitionService
 {
-    private sealed record LivePick(int PickId, string UserId, int LeagueId, PickRow Pick);
-
     // One (team, pickType) group's shared result for this tick — every picker making the SAME bet
     // (same team, same PickType: an Over and a Spread pick anchored on the same team are different
     // bets with different win conditions) computes an identical cover state, so "others" is
@@ -83,14 +77,15 @@ public class LivePickTransitionService(
         // before any other work happens.
         if (!await preferencesService.AnyLiveNotificationPreferenceEnabledAsync()) return;
 
-        var current = sport == LeagueType.Nfl ? await espnCache.GetScoresAsync() : await cfbCache.GetScoresAsync();
+        var current = await liveScores.For(sport).GetScoresAsync();
         if (current?.Events is null) return;
 
         var previous = snapshotStore.Exchange(sport, current);
         var changed = DiffCompetitions(previous, current);
         if (changed.Count == 0) return;
 
-        var resolved = sport == LeagueType.Nfl ? await ResolveNflPeriodAsync() : await ResolveCfbPeriodAsync();
+        var livePicks = sportLivePicks.For(sport);
+        var resolved = await livePicks.ResolvePeriodAsync();
         if (resolved is not { } period) return;
 
         var teams = changed.SelectMany(c => c.Competitors.Select(x => x.Team.Abbreviation)).Distinct().ToList();
@@ -99,17 +94,10 @@ public class LivePickTransitionService(
         var teamNames = GameHelpers.GetTeamDisplayNames(current);
         string NameOf(string abbr) => teamNames.GetValueOrDefault(abbr, abbr);
 
-        var picks = sport == LeagueType.Nfl
-            ? (await leagueRepository.GetNflPicksForTeamsAsync(period.Season, period.Id, teams))
-                .Select(p => new LivePick(p.Id, p.UserId, p.LeagueId, new PickRow(p.Team, p.Pick))).ToList()
-            : (await cfbPicksRepository.GetCfbPicksForTeamsAsync(period.Season, period.Id, teams))
-                .Select(p => new LivePick(p.Id, p.UserId, p.LeagueId, new PickRow(p.Team, p.PickType))).ToList();
+        var picks = await livePicks.GetPicksForTeamsAsync(period, teams);
         if (picks.Count == 0) return;
 
-        var spreads = sport == LeagueType.Nfl
-            ? (await leagueRepository.GetNflSpreadsAsync(period.Season, period.Id) ?? []).Cast<IOddsRow>().ToList()
-            : (await cfbRepository.GetLeagueEligibleSpreadsForSeasonAsync(period.Season))
-                .Where(s => s.CfbSlateId == period.Id).Cast<IOddsRow>().ToList();
+        var spreads = await livePicks.GetSpreadsAsync(period);
 
         var now = timeProvider.GetUtcNow();
         var existingStates = await stateService.GetStatesAsync(sport, picks.Select(p => p.PickId).ToList());
@@ -274,25 +262,6 @@ public class LivePickTransitionService(
     {
         try { await dispatcher.DispatchAsync(userId, isEnabled, payload); }
         catch (Exception ex) { logger.LogError(ex, "LivePickTransitionService: dispatch failed for user {UserId}", userId); }
-    }
-
-    /// <param name="Season">Season year.</param>
-    /// <param name="Id">The value FK-scoped repository calls key on — NflSeasonWeekConfig.WeekId
-    /// for NFL, the CfbSeasonWeekConfigs row id for CFB.</param>
-    /// <param name="RequiredPicks">The period's control-table pick count (frizat-d47), which picks
-    /// its tease tier (JuiceTiers.For).</param>
-    private readonly record struct ResolvedPeriod(int Season, int Id, int RequiredPicks);
-
-    private async Task<ResolvedPeriod?> ResolveNflPeriodAsync()
-    {
-        var week = await nflCurrentWeek.GetCurrentWeekAsync();
-        return new ResolvedPeriod(week.Season, week.WeekId, week.RequiredPicks);
-    }
-
-    private async Task<ResolvedPeriod?> ResolveCfbPeriodAsync()
-    {
-        var slate = await cfbCurrentSlate.GetCurrentSlateAsync();
-        return slate is null ? null : new ResolvedPeriod(slate.Season, slate.Id, slate.RequiredPicks);
     }
 
     private static List<Competition> DiffCompetitions(EspnScores? previous, EspnScores current)

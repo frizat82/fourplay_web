@@ -44,6 +44,7 @@ import EmojiEventsIcon from '@mui/icons-material/EmojiEvents';
 import { useSession } from '../services/session';
 import { useAuth } from '../services/auth';
 import { useSportContext } from '../services/sport';
+import { sportOf } from '../services/sports';
 import { useThemeMode } from '../services/theme';
 import { isAdmin } from '../utils/auth';
 import { isStandalonePwa } from '../utils/pwa';
@@ -82,7 +83,7 @@ export default function AppLayout() {
   const [adminOpen, setAdminOpen] = useState(false);
   const [menuAnchor, setMenuAnchor] = useState<null | HTMLElement>(null);
   const { availableLeagues, currentLeague, selectLeague, hasNflAccess, hasCfbAccess, leaguesLoaded } = useSession();
-  const { isCfb } = useSportContext();
+  const { sport, isCfb } = useSportContext();
   const { user } = useAuth();
   const { mode, toggleTheme } = useThemeMode();
   const navigate = useNavigate();
@@ -144,7 +145,7 @@ export default function AppLayout() {
   const noAccessContent = !isExemptFromSportAccessGate && leaguesLoaded && currentLeague === null && !hasCurrent ? (
     <Box sx={{ display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', minHeight: '50vh', textAlign: 'center', p: 4 }}>
       <Typography variant="h5" fontWeight={700} gutterBottom>
-        No {isCfb ? 'CFB' : 'NFL'} access
+        No {sport} access
       </Typography>
       {hasOther ? (
         <>
@@ -163,7 +164,7 @@ export default function AppLayout() {
         </>
       ) : (
         <Typography color="text.secondary">
-          You haven&apos;t been invited to any {isCfb ? 'college football' : 'NFL'} leagues yet.
+          You haven&apos;t been invited to any {sportOf(sport).displayName} leagues yet.
           Ask your commissioner for an invite link.
         </Typography>
       )}
