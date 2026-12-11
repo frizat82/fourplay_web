@@ -50,12 +50,25 @@ public class SportsTests {
 
     [Theory]
     [MemberData(nameof(EverySport))]
-    public void EverySport_HasLivePicks(LeagueType sport) {
-        var picks = new SportLivePicks(
-            new NflLivePicks(NSubstitute.Substitute.For<INflCurrentWeekService>(), NSubstitute.Substitute.For<ILeagueRepository>()),
-            new CfbLivePicks(NSubstitute.Substitute.For<ICfbCurrentSlateService>(), NSubstitute.Substitute.For<ICfbPicksRepository>(), NSubstitute.Substitute.For<ICfbRepository>()));
-        Assert.NotNull(picks.For(sport));
+    public void EverySport_HasLivePicks(LeagueType sport) => Assert.NotNull(LivePicks().For(sport));
+
+    // Each sport gets its own source, not merely some source.
+    [Fact]
+    public void EachSport_GetsItsOwnLiveCacheAndPicks() {
+        var nflCache = NSubstitute.Substitute.For<IEspnCacheService>();
+        var cfbCache = NSubstitute.Substitute.For<ICfbCacheService>();
+        var sources = new LiveScoresSources(nflCache, cfbCache);
+        Assert.Same(nflCache, sources.For(LeagueType.Nfl));
+        Assert.Same(cfbCache, sources.For(LeagueType.Cfb));
+
+        var picks = LivePicks();
+        Assert.IsType<NflLivePicks>(picks.For(LeagueType.Nfl));
+        Assert.IsType<CfbLivePicks>(picks.For(LeagueType.Cfb));
     }
+
+    private static SportLivePicks LivePicks() => new(
+        new NflLivePicks(NSubstitute.Substitute.For<INflCurrentWeekService>(), NSubstitute.Substitute.For<ILeagueRepository>()),
+        new CfbLivePicks(NSubstitute.Substitute.For<ICfbCurrentSlateService>(), NSubstitute.Substitute.For<ICfbPicksRepository>(), NSubstitute.Substitute.For<ICfbRepository>()));
 
     [Theory]
     [InlineData(LeagueType.Nfl, "NFL")]

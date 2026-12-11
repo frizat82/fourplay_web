@@ -386,7 +386,8 @@ public class LeagueRepository(IDbContextFactory<ApplicationDbContext> dbContextF
     // list sidesteps it entirely and this table is small (one row per week per season).
     private async Task<(DateTimeOffset Start, DateTimeOffset End)?> GetSeasonDateRangeAsync(int season, LeagueType leagueType) {
         // Read from the cached schedule tables (ScheduleCache), not a second uncached query path.
-        if (leagueType == LeagueType.Cfb) {
+        switch (leagueType) {
+        case LeagueType.Cfb: {
             var weeks = (await ScheduleCache.CfbWeekConfigRowsAsync(cache, dbContextFactory)).Where(c => c.Season == season).ToList();
             if (weeks.Count == 0) return null;
             var start = weeks.Min(w => w.WeekStartDate).ToDateTime(TimeOnly.MinValue, DateTimeKind.Utc);
@@ -398,12 +399,14 @@ public class LeagueRepository(IDbContextFactory<ApplicationDbContext> dbContextF
             var end = weeks.Max(w => w.WeekEndDate).ToDateTime(TimeOnly.MaxValue, DateTimeKind.Utc);
             return (start, end);
         }
-        if (leagueType == LeagueType.Nfl) {
+        case LeagueType.Nfl: {
             var weeks = (await ScheduleCache.NflWeekConfigRowsAsync(cache, dbContextFactory)).Where(c => c.Season == season).ToList();
             if (weeks.Count == 0) return null;
             return (weeks.Min(w => w.WeekStartDatetime), weeks.Max(w => w.WeekEndDatetime));
         }
-        throw Sports.Unsupported(leagueType, "season dates");
+        default:
+            throw Sports.Unsupported(leagueType, "season dates");
+        }
     }
 
     // Add operations

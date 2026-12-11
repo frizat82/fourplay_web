@@ -50,11 +50,17 @@ public class LeagueJuiceScheduleSource(ILeagueRepository leagueRepo, ICfbReposit
         var locks = new List<TimedTriggerCandidate>();
 
         foreach (var league in leaguesTask.Result) {
-            var lockTimes = league.LeagueType switch {
+            Dictionary<int, DateTime>? lockTimes = league.LeagueType switch {
                 LeagueType.Nfl => nflLockTimes,
                 LeagueType.Cfb => cfbLockTimes,
-                var sport => throw Sports.Unsupported(sport, "Juice lock times"),
+                _ => null,
             };
+            // One league of a sport this scheduler doesn't handle yet must not cost every other
+            // league its reminder and lock: skip it, loudly.
+            if (lockTimes is null) {
+                Serilog.Log.Warning("Juice scheduler: league {LeagueId} is {Sport}, which has no Juice lock times yet; skipped", league.Id, league.LeagueType);
+                continue;
+            }
             foreach (var (season, lockTimeUtc) in lockTimes) {
                 // /code-review: a season row that predates a league's creation looks
                 // "unconfigured" forever (the league simply never had a mapping for it) — without
