@@ -338,6 +338,7 @@ builder.Services.AddSingleton<INflLiveScoreFetcher, NflLiveScoreFetcher>();
 builder.Services.AddScoped<NflSpreadScheduleSource>();
 builder.Services.AddScoped<CfbSpreadScheduleSource>();
 builder.Services.AddScoped<LeagueJuiceScheduleSource>();
+builder.Services.AddScoped<ScheduleCoverageCheck>();
 // Register job observer for observability
 builder.Services.AddSingleton<IJobObserverService, JobObserverService>();
 
@@ -501,6 +502,10 @@ builder.Services.AddQuartz(q => {
         // never has work. Run just before Dead Token Cleanup so both share one wake.
         q.ScheduleCstCronJob<UnconfirmedAccountCleanupJob>("Unconfirmed Account Cleanup", "Daily: deletes accounts that never confirmed their email within 24h", "0 25 3 * * ?");
         q.ScheduleCstCronJob<DeadTokenCleanupJob>("Dead Token Cleanup", "Deletes revoked/expired refresh tokens and revoked league invite links", "0 30 3 * * ?");
+
+        // frizat-hfv: prod's control tables against ESPN's real schedule, after the 6am spread
+        // scheduler passes. Fails (and alerts) when a game would land outside its round.
+        q.ScheduleCstCronJob<ScheduleCheckJob>("Schedule Check", "Daily: every upcoming postseason game on ESPN lands in exactly one control-table round", "0 30 6 * * ?");
     }
 });
 

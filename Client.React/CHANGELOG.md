@@ -5,6 +5,7 @@ Notable changes to IV League, most recent first. For admins — see the version 
 Format: `## ` release headings and single-line `- ` bullets only — no bold, links, or multi-line/nested bullets. The admin Changelog page renders this with a small hand-rolled parser (`parseChangelog.ts`), not a full Markdown engine; anything outside this subset renders as literal syntax instead of being formatted. A test guards this file against drifting outside the subset.
 
 ## 2026-12-11
+- Admins: a daily Schedule Check job compares the NFL and CFB schedules with ESPN and posts to the job-failure Discord channel if a postseason game would fall outside its round.
 - CFB: the CFP National Championship (Mon 1/25, 7:30 PM ET) is now inside its own round, so its spread loads, it scores live and its final saves; CI now checks every ESPN postseason game lands in exactly one round, and the current round no longer switches before its last game is played.
 
 ## 2026-12-03
