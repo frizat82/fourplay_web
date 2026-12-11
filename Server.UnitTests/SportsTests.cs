@@ -1,5 +1,7 @@
 using FourPlayWebApp.Server.Jobs;
 using FourPlayWebApp.Server.Services;
+using FourPlayWebApp.Server.Services.Interfaces;
+using FourPlayWebApp.Server.Services.Repositories.Interfaces;
 using FourPlayWebApp.Shared.Helpers.Extensions;
 using FourPlayWebApp.Shared.Models;
 using FourPlayWebApp.Shared.Models.Enum;
@@ -37,6 +39,36 @@ public class SportsTests {
         Assert.Null(store.Exchange(sport, mine));
         Assert.Same(mine, store.Exchange(sport, new EspnScores()));
     }
+
+    [Theory]
+    [MemberData(nameof(EverySport))]
+    public void EverySport_HasALiveScoresSource(LeagueType sport) {
+        var sources = new LiveScoresSources(NSubstitute.Substitute.For<IEspnCacheService>(), NSubstitute.Substitute.For<ICfbCacheService>());
+        Assert.NotNull(sources.For(sport));
+        Assert.Single(sources.All, s => s.Sport == sport);
+    }
+
+    [Theory]
+    [MemberData(nameof(EverySport))]
+    public void EverySport_HasLivePicks(LeagueType sport) => Assert.NotNull(LivePicks().For(sport));
+
+    // Each sport gets its own source, not merely some source.
+    [Fact]
+    public void EachSport_GetsItsOwnLiveCacheAndPicks() {
+        var nflCache = NSubstitute.Substitute.For<IEspnCacheService>();
+        var cfbCache = NSubstitute.Substitute.For<ICfbCacheService>();
+        var sources = new LiveScoresSources(nflCache, cfbCache);
+        Assert.Same(nflCache, sources.For(LeagueType.Nfl));
+        Assert.Same(cfbCache, sources.For(LeagueType.Cfb));
+
+        var picks = LivePicks();
+        Assert.IsType<NflLivePicks>(picks.For(LeagueType.Nfl));
+        Assert.IsType<CfbLivePicks>(picks.For(LeagueType.Cfb));
+    }
+
+    private static SportLivePicks LivePicks() => new(
+        new NflLivePicks(NSubstitute.Substitute.For<INflCurrentWeekService>(), NSubstitute.Substitute.For<ILeagueRepository>()),
+        new CfbLivePicks(NSubstitute.Substitute.For<ICfbCurrentSlateService>(), NSubstitute.Substitute.For<ICfbPicksRepository>(), NSubstitute.Substitute.For<ICfbRepository>()));
 
     [Theory]
     [InlineData(LeagueType.Nfl, "NFL")]

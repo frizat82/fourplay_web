@@ -23,6 +23,13 @@ public static class Sports {
     public static SportDefinition Of(LeagueType sport) =>
         All.FirstOrDefault(d => d.Sport == sport) ?? throw new ArgumentOutOfRangeException(nameof(sport), sport, "No SportDefinition for this sport");
 
+    /// <summary>
+    /// For the default arm of a per-sport switch: a sport with no case fails loudly instead of
+    /// silently taking another sport's path.
+    /// </summary>
+    public static ArgumentOutOfRangeException Unsupported(LeagueType sport, string what) =>
+        new(nameof(sport), sport, $"No {what} for this sport");
+
     /// <summary>The sport a host serves: the one whose subdomain it starts with, else the bare domain's.</summary>
     public static LeagueType FromHost(string host) =>
         (All.FirstOrDefault(d => d.Subdomain is { } sub && host.StartsWith(sub + ".", StringComparison.OrdinalIgnoreCase))

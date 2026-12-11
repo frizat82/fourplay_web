@@ -293,6 +293,11 @@ builder.Services.AddScoped<ISpreadsPostedNotificationService, SpreadsPostedNotif
 // survive across the per-recompute DI scope LivePickNotificationWatcher creates; everything else
 // (including ILivePickTransitionService itself) is ordinary Scoped so tests can inject plain mocks.
 builder.Services.AddSingleton<LiveScoreSnapshotStore>();
+// frizat-fcx.2: each sport's live cache, and each sport's picks/period/spreads, in one registry each.
+builder.Services.AddSingleton<LiveScoresSources>();
+builder.Services.AddScoped<NflLivePicks>();
+builder.Services.AddScoped<CfbLivePicks>();
+builder.Services.AddScoped<SportLivePicks>();
 builder.Services.AddScoped<IPickLiveNotificationStateService, PickLiveNotificationStateService>();
 builder.Services.AddScoped<ITeamLiveNotificationStateService, TeamLiveNotificationStateService>();
 builder.Services.AddScoped<ILivePickTransitionService, LivePickTransitionService>();

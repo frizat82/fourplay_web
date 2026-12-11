@@ -20,13 +20,12 @@ namespace FourPlayWebApp.Server.Services;
 /// (ScoresJobs.RetryFailedOnFinalRunAsync).
 /// </summary>
 public class FinalScoresWatcher(
-    IEspnCacheService espnCache,
-    ICfbCacheService cfbCache,
+    LiveScoresSources liveScores,
     ISchedulerFactory schedulerFactory,
     IConfiguration configuration,
     ILogger<FinalScoresWatcher> logger)
     // Kill switch: turn off without a deploy; the fixed-time scores triggers still run.
-    : ScoresChangedWatcher(espnCache, cfbCache, configuration, "FINAL_SCORES_WATCHER_ENABLED", logger)
+    : ScoresChangedWatcher(liveScores, configuration, "FINAL_SCORES_WATCHER_ENABLED", logger)
 {
     public static readonly TimeSpan BatchDelay = TimeSpan.FromMinutes(1);
 
