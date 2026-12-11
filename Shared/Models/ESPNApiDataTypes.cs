@@ -230,8 +230,10 @@ public class EspnLeague
     public string CalendarStartDate { get; set; }
     [JsonPropertyName("calendarEndDate")]
     public string CalendarEndDate { get; set; }
+    // Unread, and shaped per sport: football sends objects with entries, basketball sends a list
+    // of dates (frizat-fcx.4). Kept raw so neither breaks parsing the whole scoreboard.
     [JsonPropertyName("calendar")]
-    public EspnCalendar[] Calendar { get; set; }
+    public JsonElement? Calendar { get; set; }
 }
 
 public class EspnCalendar
@@ -288,9 +290,9 @@ public class LeagueSeason
     public string StartDate { get; set; }
     [JsonPropertyName("endDate")]
     public string EndDate { get; set; }
+    // "2026" for football, "2025-26" for basketball (frizat-fcx.4): text, not a number.
     [JsonPropertyName("displayName")]
-    [JsonConverter(typeof(StringToLongConverter))]
-    public long DisplayName { get; set; }
+    public string? DisplayName { get; set; }
     [JsonPropertyName("type")]
     public SeasonType Type { get; set; }
 }

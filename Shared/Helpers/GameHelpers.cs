@@ -13,6 +13,16 @@ public static class GameHelpers {
             return comp is not null && comp.Date.Date >= start.Date && comp.Date.Date <= end.Date;
         }).ToArray();
 
+    // frizat-fcx.4: the same, on full UTC kickoff timestamps rather than UTC dates, for a control
+    // table whose windows are timestamps (CBB now; NFL/CFB after frizat-9i0). Both ends inclusive.
+    // The window's ends are UTC (control tables store UTC); pinned here so an Unspecified-kind
+    // DateTime can't be read as server-local time.
+    public static Event[] FilterEventsToTimeWindow(IEnumerable<Event> events, DateTime start, DateTime end) {
+        var from = new DateTimeOffset(DateTime.SpecifyKind(start, DateTimeKind.Utc));
+        var to = new DateTimeOffset(DateTime.SpecifyKind(end, DateTimeKind.Utc));
+        return events.Where(e => e.Competitions.FirstOrDefault() is { } comp && comp.Date >= from && comp.Date <= to).ToArray();
+    }
+
     public static EspnScores WithEvents(EspnScores source, Event[] events) => new() {
         Leagues = source.Leagues,
         Season  = source.Season,

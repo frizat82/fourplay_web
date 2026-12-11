@@ -1,17 +1,12 @@
 using FourPlayWebApp.Server.Services.Interfaces;
 using FourPlayWebApp.Shared.Models;
 using Microsoft.Extensions.Logging;
-using System.Text.Json;
 
 namespace FourPlayWebApp.Server.Services;
 
 // dayCache: optional so tests that don't care can omit it (every day then goes to the HttpClient).
 public class CfbApiService(HttpClient httpClient, ILogger<CfbApiService> logger, EspnDayCache? dayCache = null) : ICfbApiService {
-    // Must deserialize with EspnApiServiceJsonConverter.Settings — its converters handle ESPN's
-    // wire values (e.g. "away" for HomeAway, "STATUS_IN_PROGRESS" for TypeName) that don't match
-    // PascalCase enum member names under default System.Text.Json enum parsing (see
-    // EspnContractTests + EspnJsonConverterTests, frizat-703.5).
-    private static readonly JsonSerializerOptions _opts = EspnApiServiceJsonConverter.Settings;
+    private readonly EspnScoreboardReader _reader = new(httpClient, logger, dayCache, nameof(CfbApiService));
 
     // Date-range query (frizat-11t), scoped to the control table's own WeekStartDate/WeekEndDate —
     // NOT the old groups=80 date-range approach the previous week-based query's comment referenced
@@ -42,25 +37,5 @@ public class CfbApiService(HttpClient httpClient, ILogger<CfbApiService> logger,
 
     // Same EspnDayCache rules whether the response is one day or the CFP bucket: cached until a
     // game in it can change.
-    private Task<EspnScores?> GetCachedAsync(string url) => dayCache.GetOrFetchDayAsync(url, () => FetchAndParseAsync(url));
-
-    private async Task<EspnScores?> FetchAndParseAsync(string url) {
-        try {
-            var response = await httpClient.GetAsync(url);
-            if (!response.IsSuccessStatusCode) {
-                EspnDayCache.ReportStatus(response.StatusCode);
-                logger.LogError("CfbApiService: Error {ReasonPhrase} fetching {Url}", response.ReasonPhrase, url);
-                return null;
-            }
-            return await ParseAsync(response);
-        } catch (HttpRequestException e) {
-            logger.LogError(e, "CfbApiService: HTTP request error fetching {Url}", url);
-            return null;
-        }
-    }
-
-    private static async Task<EspnScores?> ParseAsync(HttpResponseMessage response) {
-        var json = await response.Content.ReadAsStringAsync();
-        return JsonSerializer.Deserialize<EspnScores>(json, _opts);
-    }
+    private Task<EspnScores?> GetCachedAsync(string url) => _reader.GetAsync(url);
 }

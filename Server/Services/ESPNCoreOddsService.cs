@@ -10,51 +10,25 @@ namespace FourPlayWebApp.Server.Services;
 public class EspnCoreOddsService(HttpClient httpClient) : IEspnCoreOddsService {
     private readonly JsonSerializerOptions _options = new() {PropertyNameCaseInsensitive = true};
 
-    public async Task<EspnCoreOddsApiResponse?> GetEventsWithOddsAsync(int eventId) {
-        try {
-            var response =
-                await httpClient.GetStringAsync(
-                    $"/v2/sports/football/leagues/nfl/events/{eventId}/competitions/{eventId}/odds");
-            var data = JsonSerializer.Deserialize<EspnCoreOddsApiResponse>(response, _options);
-            return data;
-        }
-        catch (Exception e) {
-            Log.Error(e, "Error fetching odds for event {EventId}", eventId);
-            return null;
-        }
-    }
+    // One sport's odds league path on ESPN's core API; every per-sport method below goes through Get.
+    private const string Nfl = "football/leagues/nfl";
+    private const string Cfb = "football/leagues/college-football";
+    private const string Cbb = "basketball/leagues/mens-college-basketball";
 
-    public async Task<EspnCoreOddsItem?> GetEventsWithOddsAsync(int eventId, int providerId)
-    {
-        try {
-            var response = await httpClient.GetStringAsync(
-                $"/v2/sports/football/leagues/nfl/events/{eventId}/competitions/{eventId}/odds/{providerId}");
-            var data = JsonSerializer.Deserialize<EspnCoreOddsItem>(response, _options);
-            return data;
-        } catch (Exception e) {
-            Log.Error(e, "Error fetching odds for event {EventId} with provider {ProviderId}", eventId, providerId);
-            return null;
-        }
-    }
+    public Task<EspnCoreOddsApiResponse?> GetEventsWithOddsAsync(int eventId) => Get<EspnCoreOddsApiResponse>(Nfl, eventId);
+    public Task<EspnCoreOddsItem?> GetEventsWithOddsAsync(int eventId, int providerId) => Get<EspnCoreOddsItem>(Nfl, eventId, providerId);
+    public Task<EspnCoreOddsApiResponse?> GetCfbEventsWithOddsAsync(int eventId) => Get<EspnCoreOddsApiResponse>(Cfb, eventId);
+    public Task<EspnCoreOddsItem?> GetCfbEventsWithOddsAsync(int eventId, int providerId) => Get<EspnCoreOddsItem>(Cfb, eventId, providerId);
+    public Task<EspnCoreOddsApiResponse?> GetCbbEventsWithOddsAsync(int eventId) => Get<EspnCoreOddsApiResponse>(Cbb, eventId);
+    public Task<EspnCoreOddsItem?> GetCbbEventsWithOddsAsync(int eventId, int providerId) => Get<EspnCoreOddsItem>(Cbb, eventId, providerId);
 
-    public async Task<EspnCoreOddsApiResponse?> GetCfbEventsWithOddsAsync(int eventId) {
+    // All of a game's odds, or one provider's (DraftKings is 100). Null on any failure, logged.
+    private async Task<T?> Get<T>(string league, int eventId, int? providerId = null) where T : class {
+        var url = $"/v2/sports/{league}/events/{eventId}/competitions/{eventId}/odds" + (providerId is int p ? $"/{p}" : "");
         try {
-            var response = await httpClient.GetStringAsync(
-                $"/v2/sports/football/leagues/college-football/events/{eventId}/competitions/{eventId}/odds");
-            return JsonSerializer.Deserialize<EspnCoreOddsApiResponse>(response, _options);
+            return JsonSerializer.Deserialize<T>(await httpClient.GetStringAsync(url), _options);
         } catch (Exception e) {
-            Log.Error(e, "Error fetching CFB odds for event {EventId}", eventId);
-            return null;
-        }
-    }
-
-    public async Task<EspnCoreOddsItem?> GetCfbEventsWithOddsAsync(int eventId, int providerId) {
-        try {
-            var response = await httpClient.GetStringAsync(
-                $"/v2/sports/football/leagues/college-football/events/{eventId}/competitions/{eventId}/odds/{providerId}");
-            return JsonSerializer.Deserialize<EspnCoreOddsItem>(response, _options);
-        } catch (Exception e) {
-            Log.Error(e, "Error fetching CFB odds for event {EventId} provider {ProviderId}", eventId, providerId);
+            Log.Error(e, "Error fetching odds from {Url}", url);
             return null;
         }
     }
