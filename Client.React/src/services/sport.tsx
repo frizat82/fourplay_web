@@ -1,9 +1,10 @@
 import { createContext, useContext, useMemo } from 'react';
+import { sportFromHost, sportOf, type LeagueTypeValue, type SportType } from './sports';
 
-export type SportType = 'NFL' | 'CFB';
+export type { SportType } from './sports';
 
-/** The server's LeagueType enum value for a sport: 0 = NFL, 1 = CFB. */
-export const toLeagueType = (sport: SportType): 0 | 1 => (sport === 'CFB' ? 1 : 0);
+/** The server's LeagueType enum value for a sport. */
+export const toLeagueType = (sport: SportType): LeagueTypeValue => sportOf(sport).leagueType;
 
 interface SportsContextValue {
   sport: SportType;
@@ -14,7 +15,7 @@ interface SportsContextValue {
 const SportsContext = createContext<SportsContextValue | null>(null);
 
 function detectSport(): SportType {
-  return window.location.hostname.startsWith('cfb.') ? 'CFB' : 'NFL';
+  return sportFromHost(window.location.hostname);
 }
 
 export function SportsProvider({ children }: { children: React.ReactNode }) {

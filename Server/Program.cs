@@ -293,6 +293,11 @@ builder.Services.AddScoped<ISpreadsPostedNotificationService, SpreadsPostedNotif
 // survive across the per-recompute DI scope LivePickNotificationWatcher creates; everything else
 // (including ILivePickTransitionService itself) is ordinary Scoped so tests can inject plain mocks.
 builder.Services.AddSingleton<LiveScoreSnapshotStore>();
+// frizat-fcx.2: each sport's live cache, and each sport's picks/period/spreads, in one registry each.
+builder.Services.AddSingleton<LiveScoresSources>();
+builder.Services.AddScoped<NflLivePicks>();
+builder.Services.AddScoped<CfbLivePicks>();
+builder.Services.AddScoped<SportLivePicks>();
 builder.Services.AddScoped<IPickLiveNotificationStateService, PickLiveNotificationStateService>();
 builder.Services.AddScoped<ITeamLiveNotificationStateService, TeamLiveNotificationStateService>();
 builder.Services.AddScoped<ILivePickTransitionService, LivePickTransitionService>();
@@ -338,6 +343,7 @@ builder.Services.AddSingleton<INflLiveScoreFetcher, NflLiveScoreFetcher>();
 builder.Services.AddScoped<NflSpreadScheduleSource>();
 builder.Services.AddScoped<CfbSpreadScheduleSource>();
 builder.Services.AddScoped<LeagueJuiceScheduleSource>();
+builder.Services.AddScoped<ScheduleCoverageCheck>();
 // Register job observer for observability
 builder.Services.AddSingleton<IJobObserverService, JobObserverService>();
 
@@ -501,6 +507,10 @@ builder.Services.AddQuartz(q => {
         // never has work. Run just before Dead Token Cleanup so both share one wake.
         q.ScheduleCstCronJob<UnconfirmedAccountCleanupJob>("Unconfirmed Account Cleanup", "Daily: deletes accounts that never confirmed their email within 24h", "0 25 3 * * ?");
         q.ScheduleCstCronJob<DeadTokenCleanupJob>("Dead Token Cleanup", "Deletes revoked/expired refresh tokens and revoked league invite links", "0 30 3 * * ?");
+
+        // frizat-hfv: prod's control tables against ESPN's real schedule, after the 6am spread
+        // scheduler passes. Fails (and alerts) when a game would land outside its round.
+        q.ScheduleCstCronJob<ScheduleCheckJob>("Schedule Check", "Daily: every upcoming postseason game on ESPN lands in exactly one control-table round", "0 30 6 * * ?");
     }
 });
 

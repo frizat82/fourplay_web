@@ -14,6 +14,7 @@ public static class JobCategoryClassifier {
 
     private static readonly Dictionary<Type, Classification> Map = new() {
         [typeof(UserManagerJob)] = new("System", false),
+        [typeof(ScheduleCheckJob)] = new("System", false),
         [typeof(CfbRankingCaptureJob)] = new("CFB Rankings", false, LeagueType.Cfb),
         [typeof(NflScoresJob)] = new("NFL Scores", false, LeagueType.Nfl),
         [typeof(CfbScoresJob)] = new("CFB Scores", false, LeagueType.Cfb),

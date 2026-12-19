@@ -12,10 +12,11 @@ namespace FourPlayWebApp.Server.Services;
 /// </summary>
 public class LiveScoreSnapshotStore
 {
-    private EspnScores? _nfl;
-    private EspnScores? _cfb;
+    // One slot per sport (frizat-fcx.2), built once, so Exchange can swap it atomically.
+    private sealed class Slot { public EspnScores? Value; }
+    private readonly IReadOnlyDictionary<LeagueType, Slot> _slots = Sports.All.ToDictionary(d => d.Sport, _ => new Slot());
 
     /// <summary>Atomically swaps in the new snapshot and returns the previous one (null on the first call).</summary>
     public EspnScores? Exchange(LeagueType sport, EspnScores newValue) =>
-        sport == LeagueType.Nfl ? Interlocked.Exchange(ref _nfl, newValue) : Interlocked.Exchange(ref _cfb, newValue);
+        Interlocked.Exchange(ref _slots[sport].Value, newValue);
 }

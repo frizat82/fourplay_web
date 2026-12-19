@@ -45,8 +45,9 @@ public class LivePickTransitionServiceTests
     private readonly TimeProvider _timeProvider = new FakeTimeProvider(FakeNow);
 
     private LivePickTransitionService BuildService(LiveScoreSnapshotStore? store = null) => new(
-        _espnCache, _cfbCache, _nflCurrentWeek, _cfbCurrentSlate,
-        _leagueRepository, _cfbPicksRepository, _cfbRepository,
+        new LiveScoresSources(_espnCache, _cfbCache),
+        new SportLivePicks(new NflLivePicks(_nflCurrentWeek, _leagueRepository), new CfbLivePicks(_cfbCurrentSlate, _cfbPicksRepository, _cfbRepository)),
+        _leagueRepository,
         _stateService, _teamStateService, _preferencesService, _dispatcher,
         store ?? new LiveScoreSnapshotStore(), _timeProvider, NullLogger<LivePickTransitionService>.Instance);
 

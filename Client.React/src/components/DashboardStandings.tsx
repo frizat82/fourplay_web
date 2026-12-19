@@ -31,7 +31,7 @@ interface DashboardStandingsProps {
 export default function DashboardStandings({ adapter }: DashboardStandingsProps) {
   const { availableLeagues, leaguesLoaded } = useSession();
   const { user } = useAuth();
-  const { isCfb } = useSportContext();
+  const { sport } = useSportContext();
 
   const leaderboards = useLeagueLeaderboards(adapter);
   const standings = useMemo(() => leaderboards?.flatMap((l): LeagueStanding[] => {
@@ -43,7 +43,7 @@ export default function DashboardStandings({ adapter }: DashboardStandingsProps)
   // the user has leagues in this sport.
   if (!leaguesLoaded || !user?.userId) return null;
 
-  const sportLabel = isCfb ? 'CFB' : 'NFL';
+  const sportLabel = sport;
 
   // A user can genuinely have leagues in one sport and none in the other (e.g. NFL-only or
   // CFB-only membership) — show that explicitly instead of silently rendering nothing, so the

@@ -31,7 +31,7 @@ public class FinalScoresWatcherTests
     }
 
     private FinalScoresWatcher BuildWatcher(bool enabled = true) =>
-        new(_espnCache, _cfbCache, _schedulerFactory,
+        new(new LiveScoresSources(_espnCache, _cfbCache), _schedulerFactory,
             new ConfigurationBuilder().AddInMemoryCollection([new("FINAL_SCORES_WATCHER_ENABLED", enabled.ToString())]).Build(),
             NullLogger<FinalScoresWatcher>.Instance);
 

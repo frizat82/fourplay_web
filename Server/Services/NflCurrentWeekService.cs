@@ -26,7 +26,11 @@ public class NflCurrentWeekService(ILeagueRepository repo, [FromKeyedServices(Cu
     }
 
     private static IEnumerable<SeasonWindowResolver.WeekWindow> Windows(IEnumerable<Models.Data.NflSeasonWeekConfig> configs) =>
-        configs.Select(c => new SeasonWindowResolver.WeekWindow(c.Season, c.WeekStartDatetime, c.WeekEndDatetime, c.SpreadLockDatetime));
+        configs.Select(WeekWindow);
+
+    /// <summary>A week's row as the resolver sees it; the NFL twin of CfbCurrentSlateService.BuildSlateWindows.</summary>
+    public static SeasonWindowResolver.WeekWindow WeekWindow(Models.Data.NflSeasonWeekConfig c) =>
+        new(c.Season, c.WeekStartDatetime, c.WeekEndDatetime, c.SpreadLockDatetime);
 
     public async Task<bool> IsSeasonActiveAsync() {
         var configs = await repo.GetNflSeasonWeekConfigsAsync();

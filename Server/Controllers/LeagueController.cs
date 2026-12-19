@@ -149,8 +149,13 @@ public class LeagueController(
         // All mappings belong to the same league, so the same sport's config table serves every
         // one of them — fetched once, not once per season row.
         var leagueType = mappings[0].League.LeagueType;
-        var nflConfigs = leagueType == LeagueType.Cfb ? [] : await repo.GetNflSeasonWeekConfigsAsync();
-        var cfbConfigs = leagueType == LeagueType.Cfb ? await cfbRepo.GetAllSlatesAsync() : [];
+        IEnumerable<NflSeasonWeekConfig> nflConfigs = [];
+        IEnumerable<CfbSeasonWeekConfig> cfbConfigs = [];
+        switch (leagueType) {
+            case LeagueType.Nfl: nflConfigs = await repo.GetNflSeasonWeekConfigsAsync(); break;
+            case LeagueType.Cfb: cfbConfigs = await cfbRepo.GetAllSlatesAsync(); break;
+            default: throw Sports.Unsupported(leagueType, "control table");
+        }
 
         var dtoMappings = mappings.Select(m => {
             var (teaseLocked, weeklyCostLocked) = GetJuiceLockState(leagueType, m.Season, m.StartWeek, nflConfigs, cfbConfigs);
@@ -797,14 +802,12 @@ public class LeagueController(
     // matching the existing 1-5 validation in UpdateLeagueJuice.
     private static async Task<int> ResolveInitialStartWeekAsync(LeagueType leagueType, int season,
             INflCurrentWeekService nflWeekService, ICfbCurrentSlateService cfbSlateService) {
-        if (leagueType == LeagueType.Cfb) {
-            if (!await cfbSlateService.IsSeasonActiveAsync()) return 1;
-            var slate = await cfbSlateService.GetFirstUnfinishedSlateAsync(season);
-            return slate is null ? 1 : Math.Clamp(slate.SlateNumber, 1, 5);
-        }
-        if (!await nflWeekService.IsSeasonActiveAsync()) return 1;
-        var week = await nflWeekService.GetFirstUnfinishedWeekAsync(season);
-        return week is null ? 1 : Math.Clamp(week.WeekId, 1, 5);
+        int? firstUnfinished = leagueType switch {
+            LeagueType.Nfl => await nflWeekService.IsSeasonActiveAsync() ? (await nflWeekService.GetFirstUnfinishedWeekAsync(season))?.WeekId : null,
+            LeagueType.Cfb => await cfbSlateService.IsSeasonActiveAsync() ? (await cfbSlateService.GetFirstUnfinishedSlateAsync(season))?.SlateNumber : null,
+            _ => throw Sports.Unsupported(leagueType, "current week"),
+        };
+        return firstUnfinished is int number ? Math.Clamp(number, 1, 5) : 1;
     }
 
     // Prefers Origin (sent on every state-changing fetch, including same-origin ones — see
@@ -813,16 +816,14 @@ public class LeagueController(
     private static LeagueType ResolveRequestSport(HttpRequest request) {
         var origin = request.Headers.Origin.FirstOrDefault();
         if (origin is not null && Uri.TryCreate(origin, UriKind.Absolute, out var originUri))
-            return HostIsCfb(originUri.Host) ? LeagueType.Cfb : LeagueType.Nfl;
+            return Sports.FromHost(originUri.Host);
 
         var referer = request.Headers.Referer.FirstOrDefault();
         if (referer is not null && Uri.TryCreate(referer, UriKind.Absolute, out var refererUri))
-            return HostIsCfb(refererUri.Host) ? LeagueType.Cfb : LeagueType.Nfl;
+            return Sports.FromHost(refererUri.Host);
 
-        return HostIsCfb(request.Host.Host) ? LeagueType.Cfb : LeagueType.Nfl;
+        return Sports.FromHost(request.Host.Host);
     }
-
-    private static bool HostIsCfb(string host) => host.StartsWith("cfb.", StringComparison.OrdinalIgnoreCase);
 
     [HttpPut("{leagueId:int}/owner/{newOwnerUserId}")]
     [Authorize(Roles = AppRoles.Administrator)]
@@ -889,11 +890,8 @@ public class LeagueController(
         }).ToList());
     }
 
-    // NFL moved to $200 base / $20 per head; CFB pricing is unchanged. Applied uniformly across all
-    // seasons (no historical cutoff) per explicit product decision — this is a live formula, not a
-    // per-season snapshot, so changing these constants re-prices every season's cost display.
     private static decimal ComputeLeagueCost(int memberCount, LeagueType leagueType) {
-        var (baseCost, perHead) = leagueType == LeagueType.Nfl ? (200, 20) : (100, 10);
+        var (baseCost, perHead) = Sports.Of(leagueType).LeagueCost;
         const int baseMembers = 10;
         return baseCost + Math.Max(0, memberCount - baseMembers) * perHead;
     }

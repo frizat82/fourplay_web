@@ -11,7 +11,7 @@ import LogoutPage from './pages/LogoutPage';
 // entry chunk either way.
 import RulesPage from './pages/RulesPage';
 import { RequireAdmin, RequireAuth, useAuth, useAuthPending } from './services/auth';
-import { useSportContext } from './services/sport';
+import { useSportContext, type SportType } from './services/sport';
 import { createNflAdapter } from './services/nflAdapter';
 import { createCfbAdapter } from './services/cfbAdapter';
 import type { SportAdapter } from './services/sportAdapter';
@@ -51,8 +51,9 @@ const AdminChangelogPage = lazy(() => import('./pages/admin/ChangelogPage'));
 const AuthPage = lazy(() => import('./pages/AuthPage'));
 const LeaguePortalPage = lazy(() => import('./pages/LeaguePortalPage'));
 
-const nflAdapter = createNflAdapter();
-const cfbAdapter = createCfbAdapter();
+// One adapter per sport (frizat-fcx.2). Keyed by SportType, so a sport added to SPORTS without an
+// adapter doesn't compile.
+const adapters: Record<SportType, SportAdapter> = { NFL: createNflAdapter(), CFB: createCfbAdapter() };
 
 function RootRedirect() {
   const { user } = useAuth();
@@ -62,12 +63,12 @@ function RootRedirect() {
   return user ? <Navigate to="/dashboard" replace /> : <HomePage />;
 }
 
-// Every sport-agnostic page gets the NFL or CFB adapter from the subdomain. Mounting also kicks
+// Every sport-agnostic page gets its sport's adapter from the subdomain. Mounting also kicks
 // off the adapter's current-week fetch right away — it doesn't depend on the user's leagues, so
 // it runs in parallel with the session's league request instead of after it.
 function AdapterRoute({ page: Page }: { page: ComponentType<{ adapter: SportAdapter }> }) {
-  const { isCfb } = useSportContext();
-  const adapter = isCfb ? cfbAdapter : nflAdapter;
+  const { sport } = useSportContext();
+  const adapter = adapters[sport];
   useEffect(() => adapter.prefetchCurrentWeek(), [adapter]);
   return <Page adapter={adapter} />;
 }

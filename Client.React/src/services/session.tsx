@@ -5,6 +5,7 @@ import type { LeagueUserMappingDto } from '../types/league';
 import type { LeagueInfoDto } from '../types/admin';
 import { useAuth } from './auth';
 import { useSportContext } from './sport';
+import { sportOf } from './sports';
 
 interface SessionContextValue {
   availableLeagues: LeagueUserMappingDto[];
@@ -60,15 +61,13 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
       getLeagueUserMappingsForUser(user.userId).then((d) => d ?? []).catch(() => [] as LeagueUserMappingDto[]),
       getMyLeagues().catch(() => [] as LeagueInfoDto[]),
     ]);
-    setHasNflAccess(allLeagues.some((l) => l.leagueType === 0));
-    setHasCfbAccess(allLeagues.some((l) => l.leagueType === 1));
-    // Filter leagues to match the current sport context (leagueType: 0=NFL, 1=CFB)
-    const leagues = allLeagues.filter((l) =>
-      sport === 'CFB' ? l.leagueType === 1 : l.leagueType === 0
-    );
+    setHasNflAccess(allLeagues.some((l) => l.leagueType === sportOf('NFL').leagueType));
+    setHasCfbAccess(allLeagues.some((l) => l.leagueType === sportOf('CFB').leagueType));
+    // Filter leagues to match the current sport context
+    const current = sportOf(sport);
+    const leagues = allLeagues.filter((l) => l.leagueType === current.leagueType);
     setAvailableLeagues(leagues);
-    const sportType = sport === 'CFB' ? 'Cfb' : 'Nfl';
-    setOwnedLeagues(myLeagues.filter((l) => l.leagueType === sportType));
+    setOwnedLeagues(myLeagues.filter((l) => l.leagueType === current.enumName));
 
     const stored = loadStoredLeague();
     const storedValid = stored !== null && leagues.some((l) => l.leagueId === stored);

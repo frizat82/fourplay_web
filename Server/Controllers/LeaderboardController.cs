@@ -1,3 +1,4 @@
+using FourPlayWebApp.Shared.Models;
 using FourPlayWebApp.Server.Auth;
 using FourPlayWebApp.Server.Services;
 using FourPlayWebApp.Server.Services.Interfaces;
@@ -29,9 +30,11 @@ public class LeaderboardController(
             LeagueCacheKeys.Track(memoryCache, entry, leagueId, seasonYear);
             entry.AbsoluteExpirationRelativeToNow = TimeSpan.FromMinutes(10);
             var leagueInfo = await leagueRepository.GetLeagueInfoAsync(leagueId);
-            return leagueInfo.LeagueType == LeagueType.Cfb
-                ? await cfbLeaderboardService.BuildLeaderboard(leagueId, (int)seasonYear)
-                : await nflLeaderboardService.BuildLeaderboard(leagueId, seasonYear);
+            return leagueInfo.LeagueType switch {
+                LeagueType.Nfl => await nflLeaderboardService.BuildLeaderboard(leagueId, seasonYear),
+                LeagueType.Cfb => await cfbLeaderboardService.BuildLeaderboard(leagueId, (int)seasonYear),
+                var sport => throw Sports.Unsupported(sport, "leaderboard"),
+            };
         });
         if (scoreboard == null) return NotFound();
         var scoreboardDto = scoreboard.Select(m => new LeaderboardDto {

@@ -31,7 +31,7 @@ public class LivePickNotificationWatcherTests
         var services = new ServiceCollection();
         services.AddSingleton(_transitionService);
         var provider = services.BuildServiceProvider();
-        return new LivePickNotificationWatcher(_espnCache, _cfbCache,
+        return new LivePickNotificationWatcher(new LiveScoresSources(_espnCache, _cfbCache),
             provider.GetRequiredService<IServiceScopeFactory>(), config ?? Config(),
             NullLogger<LivePickNotificationWatcher>.Instance);
     }

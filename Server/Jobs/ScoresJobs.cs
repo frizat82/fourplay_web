@@ -1,3 +1,4 @@
+using FourPlayWebApp.Shared.Models.Enum;
 using Quartz;
 
 namespace FourPlayWebApp.Server.Jobs;
@@ -12,6 +13,13 @@ public static class ScoresJobs
 {
     public static readonly JobKey Nfl = new("NFL Scores");
     public static readonly JobKey Cfb = new("CFB Scores");
+
+    /// <summary>A sport's scores job.</summary>
+    public static JobKey For(LeagueType sport) => sport switch {
+        LeagueType.Nfl => Nfl,
+        LeagueType.Cfb => Cfb,
+        _ => throw new ArgumentOutOfRangeException(nameof(sport), sport, "No scores job for this sport"),
+    };
 
     /// <summary>Set on FinalScoresWatcher's runs: refetch only the current week/slate.</summary>
     public const string CurrentWeekOnlyKey = "currentWeekOnly";

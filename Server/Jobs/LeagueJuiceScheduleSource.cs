@@ -1,3 +1,4 @@
+using FourPlayWebApp.Shared.Models;
 using FourPlayWebApp.Server.Models.Data;
 using FourPlayWebApp.Server.Services.Repositories.Interfaces;
 using FourPlayWebApp.Shared.Models.Enum;
@@ -49,7 +50,17 @@ public class LeagueJuiceScheduleSource(ILeagueRepository leagueRepo, ICfbReposit
         var locks = new List<TimedTriggerCandidate>();
 
         foreach (var league in leaguesTask.Result) {
-            var lockTimes = league.LeagueType == LeagueType.Cfb ? cfbLockTimes : nflLockTimes;
+            Dictionary<int, DateTime>? lockTimes = league.LeagueType switch {
+                LeagueType.Nfl => nflLockTimes,
+                LeagueType.Cfb => cfbLockTimes,
+                _ => null,
+            };
+            // One league of a sport this scheduler doesn't handle yet must not cost every other
+            // league its reminder and lock: skip it, loudly.
+            if (lockTimes is null) {
+                Serilog.Log.Warning("Juice scheduler: league {LeagueId} is {Sport}, which has no Juice lock times yet; skipped", league.Id, league.LeagueType);
+                continue;
+            }
             foreach (var (season, lockTimeUtc) in lockTimes) {
                 // /code-review: a season row that predates a league's creation looks
                 // "unconfigured" forever (the league simply never had a mapping for it) — without
@@ -99,8 +110,13 @@ public class LeagueJuiceScheduleSource(ILeagueRepository leagueRepo, ICfbReposit
     // current StartWeek (not always 1) — see GetSeasonStartLockTimeUtc's comment.
     public async Task<(bool TeaseLocked, bool WeeklyCostLocked)> GetJuiceLockStateAsync(LeagueType leagueType, int season, int startWeek) {
         var now = timeProvider.GetUtcNow().UtcDateTime;
-        IEnumerable<NflSeasonWeekConfig> nflConfigs = leagueType == LeagueType.Cfb ? [] : await leagueRepo.GetNflSeasonWeekConfigsAsync(season);
-        IEnumerable<CfbSeasonWeekConfig> cfbConfigs = leagueType == LeagueType.Cfb ? await cfbRepo.GetSlatesForSeasonAsync(season) : [];
+        IEnumerable<NflSeasonWeekConfig> nflConfigs = [];
+        IEnumerable<CfbSeasonWeekConfig> cfbConfigs = [];
+        switch (leagueType) {
+            case LeagueType.Nfl: nflConfigs = await leagueRepo.GetNflSeasonWeekConfigsAsync(season); break;
+            case LeagueType.Cfb: cfbConfigs = await cfbRepo.GetSlatesForSeasonAsync(season); break;
+            default: throw Sports.Unsupported(leagueType, "control table");
+        }
 
         var teaseLockTime = GetSeasonStartLockTimeUtc(leagueType, season, nflConfigs, cfbConfigs, startWeek);
         var weeklyCostLockTime = GetSeasonEndLockTimeUtc(leagueType, season, nflConfigs, cfbConfigs);
@@ -116,13 +132,14 @@ public class LeagueJuiceScheduleSource(ILeagueRepository leagueRepo, ICfbReposit
     // exists yet for that (season, weekOrSlateNumber) — never a reason to block anything.
     public static DateTime? GetWeekLockTimeUtc(LeagueType leagueType, int season, int weekOrSlateNumber,
         IEnumerable<NflSeasonWeekConfig> nflConfigs, IEnumerable<CfbSeasonWeekConfig> cfbConfigs) {
-        if (leagueType == LeagueType.Cfb) {
-            var slate = cfbConfigs.FirstOrDefault(c => c.Season == season && c.IvLeagueWeekNumber == weekOrSlateNumber);
-            return slate is null ? null : LockTimeUtc(slate.WeekStartDate);
-        }
-        var week = nflConfigs.FirstOrDefault(c =>
-            c.Season == season && c.WeekId == weekOrSlateNumber && c.FirstGameOfWeekStartDatetime.HasValue);
-        return week is null ? null : LockTimeUtc(DateOnly.FromDateTime(week.FirstGameOfWeekStartDatetime!.Value));
+        return leagueType switch {
+            LeagueType.Nfl => nflConfigs.FirstOrDefault(c =>
+                    c.Season == season && c.WeekId == weekOrSlateNumber && c.FirstGameOfWeekStartDatetime.HasValue) is { } week
+                ? LockTimeUtc(DateOnly.FromDateTime(week.FirstGameOfWeekStartDatetime!.Value)) : null,
+            LeagueType.Cfb => cfbConfigs.FirstOrDefault(c => c.Season == season && c.IvLeagueWeekNumber == weekOrSlateNumber) is { } slate
+                ? LockTimeUtc(slate.WeekStartDate) : null,
+            _ => throw Sports.Unsupported(leagueType, "week lock time"),
+        };
     }
 
     // Tease points (Juice/JuiceDivisional/JuiceConference) AND Start Week lock together, here —
@@ -145,9 +162,11 @@ public class LeagueJuiceScheduleSource(ILeagueRepository leagueRepo, ICfbReposit
     public static DateTime? GetSeasonEndLockTimeUtc(LeagueType leagueType, int season,
         IEnumerable<NflSeasonWeekConfig> nflConfigs, IEnumerable<CfbSeasonWeekConfig> cfbConfigs) {
         const int FinalRoundPicks = 1;
-        var finalPeriod = leagueType == LeagueType.Cfb
-            ? cfbConfigs.Where(c => c.Season == season && c.RequiredPicks == FinalRoundPicks).Max(c => (int?)c.IvLeagueWeekNumber)
-            : nflConfigs.Where(c => c.Season == season && c.RequiredPicks == FinalRoundPicks).Max(c => (int?)c.WeekId);
+        var finalPeriod = leagueType switch {
+            LeagueType.Nfl => nflConfigs.Where(c => c.Season == season && c.RequiredPicks == FinalRoundPicks).Max(c => (int?)c.WeekId),
+            LeagueType.Cfb => cfbConfigs.Where(c => c.Season == season && c.RequiredPicks == FinalRoundPicks).Max(c => (int?)c.IvLeagueWeekNumber),
+            _ => throw Sports.Unsupported(leagueType, "final round"),
+        };
         return finalPeriod is int final ? GetWeekLockTimeUtc(leagueType, season, final, nflConfigs, cfbConfigs) : null;
     }
 

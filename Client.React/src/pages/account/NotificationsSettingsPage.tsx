@@ -30,6 +30,7 @@ import {
 } from '../../services/push';
 import { useToast } from '../../services/toast';
 import { useSportContext } from '../../services/sport';
+import { sportOf } from '../../services/sports';
 
 const schema = z.object({
   notifyMineBloodyDuringGame: z.boolean(),
@@ -250,7 +251,7 @@ export default function NotificationsSettingsPage() {
       <div>
         <Typography variant="h5">Notifications</Typography>
         <Typography variant="body2" color="text.secondary">
-          These settings only apply to the {sport === 'CFB' ? 'college football' : 'NFL'} app — each IV League app has its own.
+          These settings only apply to the {sportOf(sport).displayName} app — each IV League app has its own.
         </Typography>
       </div>
 

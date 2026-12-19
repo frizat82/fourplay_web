@@ -39,6 +39,7 @@ import OwnerCostSummary from '../components/OwnerCostSummary';
 import { InlineQueryErrorAlert } from '../components/QueryErrorAlert';
 import { useSession } from '../services/session';
 import { useSportContext } from '../services/sport';
+import { sportOf } from '../services/sports';
 import { useAuth } from '../services/auth';
 import { useToast } from '../services/toast';
 import { isAdmin } from '../utils/auth';
@@ -101,14 +102,14 @@ function UserOptions({ users }: { users: UserSummaryDto[] }) {
 
 export default function LeaguePortalPage({ adapter }: { adapter: SportAdapter }) {
   const { ownedLeagues, leaguesLoaded, reloadLeagues, currentLeague } = useSession();
-  const { isCfb } = useSportContext();
+  const { sport } = useSportContext();
   const { user } = useAuth();
   const admin = isAdmin(user);
   const toast = useToast();
   const queryClient = useQueryClient();
   // The wire-format LeagueType for whichever sport's subdomain we're currently on — shared by
   // the platform-wide league filter below and Create League's locked Sport field.
-  const currentLeagueType = isCfb ? 'Cfb' : 'Nfl';
+  const currentLeagueType = sportOf(sport).enumName;
 
   const [allLeagues, setAllLeagues] = useState<LeagueInfoDto[]>([]);
   const [allLeaguesLoaded, setAllLeaguesLoaded] = useState(false);
@@ -634,7 +635,7 @@ export default function LeaguePortalPage({ adapter }: { adapter: SportAdapter })
                 site (or vice versa) the way the old editable dropdown allowed. */}
             <TextField
               label="Sport"
-              value={isCfb ? 'CFB' : 'NFL'}
+              value={sport}
               disabled
             />
             {admin && (

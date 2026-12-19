@@ -12,11 +12,11 @@ import type { UserInfo } from '../types/auth';
 
 // OwnerCostSummary (rendered inside LeaguePortalPage) uses react-query.
 // frizat-8ni: a real adapter, not a standalone useMissingPicks(isCfb) branch — mirrors App.tsx's
-// own LeaguePortalRoute wiring (isCfb ? cfbAdapter : nflAdapter). A fresh instance per render call
-// so the adapter's own memoized current-week/slate resolution never leaks between tests.
+// adapters keyed by sport. A fresh instance per render call so the adapter's own memoized
+// current-week/slate resolution never leaks between tests.
 function renderPage() {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: Infinity } } });
-  const adapter = sportContext.isCfb ? createCfbAdapter() : createNflAdapter();
+  const adapter = { NFL: createNflAdapter, CFB: createCfbAdapter }[sportContext.sport]();
   return {
     client,
     ...render(

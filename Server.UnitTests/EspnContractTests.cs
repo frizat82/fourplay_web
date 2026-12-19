@@ -37,13 +37,13 @@ public class EspnContractTests
         return client;
     }
 
-    private static EspnApiService BuildEspnApiService() =>
+    internal static EspnApiService BuildEspnApiService(EspnDayCache? dayCache = null) =>
         new(BuildEspnHttpClient(EspnHttpClients.ConfigureScoreboard),
-            new LoggerFactory().CreateLogger<EspnApiService>());
+            new LoggerFactory().CreateLogger<EspnApiService>(), dayCache);
 
-    private static CfbApiService BuildCfbApiService() =>
+    internal static CfbApiService BuildCfbApiService(EspnDayCache? dayCache = null) =>
         new(BuildEspnHttpClient(EspnHttpClients.ConfigureScoreboard),
-            new LoggerFactory().CreateLogger<CfbApiService>());
+            new LoggerFactory().CreateLogger<CfbApiService>(), dayCache);
 
     private static EspnCoreOddsService BuildOddsService() =>
         new(BuildEspnHttpClient(EspnHttpClients.ConfigureOdds));

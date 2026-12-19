@@ -216,6 +216,31 @@ public class SeasonWindowResolverTests
         Assert.Equal(windows[1], result);
     }
 
+    // frizat-g0s: rounds with no spare day between them (the NCAA Tournament: Round of 64 Thu-Fri,
+    // Round of 32 locking Saturday morning). The 1-day head start alone would move "current" to the
+    // Round of 32 on Friday morning, while Friday's 16 Round of 64 games were still to be played.
+    // The head start must wait for the previous round to end.
+    [Fact]
+    public void ResolveCurrentWeek_BackToBackRounds_StaysOnTheRoundBeingPlayed_UntilItEnds()
+    {
+        var roundOf64 = WeekWindow(2026,
+            new DateTime(2027, 3, 18, 10, 0, 0, DateTimeKind.Utc),
+            new DateTime(2027, 3, 20, 10, 0, 0, DateTimeKind.Utc).AddTicks(-1),
+            new DateTime(2027, 3, 18, 10, 0, 0, DateTimeKind.Utc));
+        var roundOf32 = WeekWindow(2026,
+            new DateTime(2027, 3, 20, 10, 0, 0, DateTimeKind.Utc),
+            new DateTime(2027, 3, 22, 10, 0, 0, DateTimeKind.Utc).AddTicks(-1),
+            new DateTime(2027, 3, 20, 10, 0, 0, DateTimeKind.Utc));
+        var windows = new[] { roundOf64, roundOf32 };
+
+        // Fri 3/19, 10 PM ET: a Round of 64 game tipping now, within a day of the Round of 32 lock.
+        Assert.Equal(roundOf64, SeasonWindowResolver.ResolveCurrentWeek(windows, new DateTime(2027, 3, 20, 2, 0, 0, DateTimeKind.Utc)));
+        // Sat 3/20, just before 6 AM ET: the last Round of 64 game long over, but the round hasn't ended yet.
+        Assert.Equal(roundOf64, SeasonWindowResolver.ResolveCurrentWeek(windows, roundOf64.End.AddTicks(-1)));
+        // At the Round of 64's End (a poller wake point, SeasonWindowResolver.ChangePoints), the Round of 32 takes over.
+        Assert.Equal(roundOf32, SeasonWindowResolver.ResolveCurrentWeek(windows, roundOf64.End));
+    }
+
     [Fact]
     public void ResolveCurrentWeek_ReturnsSoonestUpcoming_WhenNothingHasEverStarted()
     {
