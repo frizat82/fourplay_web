@@ -7,7 +7,7 @@ import { useQuery } from '@tanstack/react-query';
 import { useSession } from '../services/session';
 import { useAuth } from '../services/auth';
 import { useLeagueStartWeek } from '../utils/useLeagueStartWeek';
-import { isGameLocked, isWeekExcludedFromSeason, pickCovers } from '../utils/gameHelpers';
+import { isGameLocked, isWeekExcludedFromSeason, pickCovers, pickLine } from '../utils/gameHelpers';
 import { picksQueryKey, type SportAdapter, type GameView, type PickView } from '../services/sportAdapter';
 
 interface PicksIslandProps {
@@ -15,10 +15,11 @@ interface PicksIslandProps {
 }
 
 /**
- * "Quick view" of the current week's picks — no spreads, just which teams are picked and how
- * many more are needed. Shared by PicksPage (implicitly, via the identical query key below) and
- * the home page: both read the exact same React Query cache entry per league, so opening this on
- * the home page costs no extra request once PicksPage has already loaded, and vice versa.
+ * "Quick view" of the current week's picks — which teams are picked, each with the teased line it's
+ * graded against, and how many more are needed. Shared by PicksPage (implicitly, via the identical
+ * query key below) and the home page: both read the exact same React Query cache entry per league,
+ * so opening this on the home page costs no extra request once PicksPage has already loaded, and
+ * vice versa.
  */
 export default function PicksIsland({ adapter }: PicksIslandProps) {
   const { availableLeagues, leaguesLoaded } = useSession();
@@ -163,8 +164,24 @@ const chipSx = {
   '& .MuiChip-label': { overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' },
 } as const;
 
+// The pick's line sits under its chip, so "DET" reads as "DET +16.5" and an Over/Under pick shows
+// its own total — the chip itself stays one short label that fits its column.
 function PickChip({ pick, game }: PickChipProps) {
   const label = pickLabel(pick.team, pick.pickType);
+  const line = pickLine(game, pick.team, pick.pickType);
+  return (
+    <Box sx={{ minWidth: 0, textAlign: 'center' }}>
+      <PickResultChip label={label} pick={pick} game={game} />
+      {line && (
+        <Typography data-testid={`pick-line-${label}`} variant="caption" color="text.secondary" sx={{ display: 'block', mt: 0.25 }}>
+          {line}
+        </Typography>
+      )}
+    </Box>
+  );
+}
+
+function PickResultChip({ label, pick, game }: PickChipProps & { label: string }) {
   const result = pickCovers(game, pick.team, pick.pickType);
   const locked = game ? isGameLocked(game) : false;
 

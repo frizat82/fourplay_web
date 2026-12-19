@@ -196,6 +196,50 @@ describe('PicksIsland', () => {
     expect(container.querySelector('[data-testid="CheckIcon"]')).toBeInTheDocument();
   });
 
+  it("shows each pick's teased line under its bubble", async () => {
+    sessionState.availableLeagues = [makeLeague(1, 'Demo League')];
+    const adapter = makeAdapter(vi.fn().mockResolvedValue(makeLoadedWeek({
+      requiredPicks: 2,
+      games: [makeGame({ homeSpread: 6.5, awaySpread: 16.5 })],
+      userPicks: [
+        { gameId: 'BUFvsMIA', team: 'MIA', pickType: 'Spread', userId: 'user-1', userName: 'Alice' },
+        { gameId: 'BUFvsMIA', team: 'BUF', pickType: 'Spread', userId: 'user-1', userName: 'Alice' },
+      ],
+    })));
+    renderWithClient(adapter);
+
+    expect(await screen.findByTestId('pick-line-MIA')).toHaveTextContent('+16.5');
+    expect(screen.getByTestId('pick-line-BUF')).toHaveTextContent('+6.5');
+  });
+
+  it("shows an Over/Under pick's own total under its bubble", async () => {
+    sessionState.availableLeagues = [makeLeague(1, 'Demo League')];
+    const adapter = makeAdapter(vi.fn().mockResolvedValue(makeLoadedWeek({
+      requiredPicks: 2,
+      games: [makeGame({ overThreshold: 37.5, underThreshold: 57.5 })],
+      userPicks: [
+        { gameId: 'BUFvsMIA', team: 'BUF', pickType: 'Over', userId: 'user-1', userName: 'Alice' },
+        { gameId: 'BUFvsMIA', team: 'BUF', pickType: 'Under', userId: 'user-1', userName: 'Alice' },
+      ],
+    })));
+    renderWithClient(adapter);
+
+    expect(await screen.findByTestId('pick-line-BUF O')).toHaveTextContent('O 37.5');
+    expect(screen.getByTestId('pick-line-BUF U')).toHaveTextContent('U 57.5');
+  });
+
+  it("shows no line under a pick whose game isn't in the loaded week", async () => {
+    sessionState.availableLeagues = [makeLeague(1, 'Demo League')];
+    const adapter = makeAdapter(vi.fn().mockResolvedValue(makeLoadedWeek({
+      requiredPicks: 1,
+      userPicks: [{ gameId: 'missing', team: 'BUF', pickType: 'Spread', userId: 'user-1', userName: 'Alice' }],
+    })));
+    renderWithClient(adapter);
+
+    await screen.findByText('BUF');
+    expect(screen.queryByTestId('pick-line-BUF')).not.toBeInTheDocument();
+  });
+
   // PicksPage renders the island only after its own live query (same key) has resolved, so the
   // island mounts onto fresh data. Refetching it there doubled every Picks cold load — the whole
   // current-week chain (week → scores/picks/odds → spreads) ran a second time. PicksPage's own

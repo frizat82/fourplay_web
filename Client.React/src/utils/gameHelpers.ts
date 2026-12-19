@@ -270,6 +270,17 @@ export function pickCovers(game: GameView | undefined, team: string, pickType: P
   return (team === game.homeTeam ? game.homeCovers : game.awayCovers) ?? null;
 }
 
+// The line a pick is graded against, as its league teased it ("+16.5", "PK", "O 37.5") — read off
+// the adapter's already-juiced GameView fields, each side its own (teased spreads and juiced totals
+// aren't mirror images). Null if the game or its line isn't loaded.
+export function pickLine(game: GameView | undefined, team: string, pickType: PickType): string | null {
+  if (!game) return null;
+  if (pickType === 'Over') return game.overThreshold == null ? null : `O ${game.overThreshold}`;
+  if (pickType === 'Under') return game.underThreshold == null ? null : `U ${game.underThreshold}`;
+  const spread = team === game.homeTeam ? game.homeSpread : game.awaySpread;
+  return spread == null ? null : spreadLabel(spread);
+}
+
 // How far a pick is past its line (positive = covering). Display only: whether a pick covers
 // always comes from pickCovers.
 export function pickMargin(game: GameView | undefined, team: string, pickType: PickType): number | null {
