@@ -86,15 +86,24 @@ describe('PicksIsland', () => {
     expect(screen.getByText(/2 more needed/i)).toBeInTheDocument();
   });
 
-  it('labels Over/Under picks distinctly from a plain spread pick on the same team', async () => {
+  // A "BUF O" label didn't fit four across on a phone and showed as "BU…": the bubble carries just
+  // the team, and the line under it says which bet it is.
+  it('labels an Over/Under bubble with just the team, its line telling it apart from a spread pick', async () => {
     sessionState.availableLeagues = [makeLeague(1, 'Demo League')];
     const adapter = makeAdapter(vi.fn().mockResolvedValue(makeLoadedWeek({
-      requiredPicks: 1,
-      userPicks: [{ gameId: 'g1', team: 'BUF', pickType: 'Over', userId: 'user-1', userName: 'Alice' }],
+      requiredPicks: 2,
+      games: [makeGame({ homeSpread: -3, overThreshold: 45 })],
+      userPicks: [
+        { gameId: 'BUFvsMIA', team: 'BUF', pickType: 'Over', userId: 'user-1', userName: 'Alice' },
+        { gameId: 'BUFvsMIA', team: 'BUF', pickType: 'Spread', userId: 'user-1', userName: 'Alice' },
+      ],
     })));
     renderWithClient(adapter);
 
-    await screen.findByText('BUF O');
+    expect(await screen.findByTestId('pick-line-BUF-Over')).toHaveTextContent('O 45');
+    expect(screen.getByTestId('pick-line-BUF-Spread')).toHaveTextContent('-3');
+    expect(screen.getAllByText('BUF')).toHaveLength(2);
+    expect(screen.queryByText('BUF O')).not.toBeInTheDocument();
   });
 
   it('shows a not-released-yet message instead of picks when odds are not posted', async () => {
@@ -136,8 +145,31 @@ describe('PicksIsland', () => {
     const { container } = renderWithClient(adapter);
 
     await screen.findByText('BUF');
-    expect(container.querySelector('[data-testid="CheckIcon"]')).toBeInTheDocument();
+    expect(screen.getByTestId('pick-line-BUF-Spread').querySelector('[data-testid="CheckIcon"]')).toBeInTheDocument();
     expect(container.querySelector('.MuiChip-colorSuccess')).toBeInTheDocument();
+  });
+
+  // An icon inside the bubble ate the room its team name needed ("M…"): result and lock icons sit
+  // beside the line under it, never in the bubble.
+  it('keeps result and lock icons out of the bubble so its team name has the room', async () => {
+    sessionState.availableLeagues = [makeLeague(1, 'Demo League')];
+    const adapter = makeAdapter(vi.fn().mockResolvedValue(makeLoadedWeek({
+      requiredPicks: 2,
+      games: [
+        makeGame({ gameStatus: 'final', homeCovers: true, awayCovers: false }),
+        makeGame({ id: 'DALvsNYG', homeTeam: 'DAL', awayTeam: 'NYG', gameStatus: 'scheduled', gameTime: new Date(Date.now() - 3600_000).toISOString() }),
+      ],
+      userPicks: [
+        { gameId: 'BUFvsMIA', team: 'BUF', pickType: 'Spread', userId: 'user-1', userName: 'Alice' },
+        { gameId: 'DALvsNYG', team: 'DAL', pickType: 'Spread', userId: 'user-1', userName: 'Alice' },
+      ],
+    })));
+    const { container } = renderWithClient(adapter);
+
+    await screen.findByText('BUF');
+    expect(container.querySelector('[data-testid="CheckIcon"]')).toBeInTheDocument();
+    expect(container.querySelector('[data-testid="LockIcon"]')).toBeInTheDocument();
+    expect(container.querySelector('.MuiChip-root svg')).not.toBeInTheDocument();
   });
 
   it('shows a close icon on a picked team once its game is lost', async () => {
@@ -149,7 +181,7 @@ describe('PicksIsland', () => {
     const { container } = renderWithClient(adapter);
 
     await screen.findByText('BUF');
-    expect(container.querySelector('[data-testid="CloseIcon"]')).toBeInTheDocument();
+    expect(screen.getByTestId('pick-line-BUF-Spread').querySelector('[data-testid="CloseIcon"]')).toBeInTheDocument();
     expect(container.querySelector('.MuiChip-colorError')).toBeInTheDocument();
   });
 
@@ -192,7 +224,7 @@ describe('PicksIsland', () => {
     })));
     const { container } = renderWithClient(adapter);
 
-    await screen.findByText('BUF O');
+    await screen.findByTestId('pick-line-BUF-Over');
     expect(container.querySelector('[data-testid="CheckIcon"]')).toBeInTheDocument();
   });
 
@@ -208,8 +240,8 @@ describe('PicksIsland', () => {
     })));
     renderWithClient(adapter);
 
-    expect(await screen.findByTestId('pick-line-MIA')).toHaveTextContent('+16.5');
-    expect(screen.getByTestId('pick-line-BUF')).toHaveTextContent('+6.5');
+    expect(await screen.findByTestId('pick-line-MIA-Spread')).toHaveTextContent('+16.5');
+    expect(screen.getByTestId('pick-line-BUF-Spread')).toHaveTextContent('+6.5');
   });
 
   it("shows an Over/Under pick's own total under its bubble", async () => {
@@ -224,8 +256,8 @@ describe('PicksIsland', () => {
     })));
     renderWithClient(adapter);
 
-    expect(await screen.findByTestId('pick-line-BUF O')).toHaveTextContent('O 37.5');
-    expect(screen.getByTestId('pick-line-BUF U')).toHaveTextContent('U 57.5');
+    expect(await screen.findByTestId('pick-line-BUF-Over')).toHaveTextContent('O 37.5');
+    expect(screen.getByTestId('pick-line-BUF-Under')).toHaveTextContent('U 57.5');
   });
 
   it("shows no line under a pick whose game isn't in the loaded week", async () => {
@@ -237,7 +269,7 @@ describe('PicksIsland', () => {
     renderWithClient(adapter);
 
     await screen.findByText('BUF');
-    expect(screen.queryByTestId('pick-line-BUF')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('pick-line-BUF-Spread')).not.toBeInTheDocument();
   });
 
   // PicksPage renders the island only after its own live query (same key) has resolved, so the

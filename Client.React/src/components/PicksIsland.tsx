@@ -52,14 +52,6 @@ interface LeaguePicksSummaryProps {
   userId: string;
 }
 
-// Team label for the quick view — Over/Under picks reference the home team (gameHelpers/cfbAdapter
-// convention), so they need a suffix to read as distinct picks rather than a duplicate team chip.
-function pickLabel(team: string, pickType: string): string {
-  if (pickType === 'Over') return `${team} O`;
-  if (pickType === 'Under') return `${team} U`;
-  return team;
-}
-
 function LeaguePicksSummary({ adapter, leagueId, leagueName, userId }: LeaguePicksSummaryProps) {
   // Same cache entry as PicksPage's live current-week query (weekState: null), so the two never
   // show conflicting in-flight state for the same league.
@@ -133,7 +125,7 @@ function LeaguePicksSummary({ adapter, leagueId, leagueName, userId }: LeaguePic
             }}
           >
             {data.userPicks.map(pick => (
-              <PickChip key={pickLabel(pick.team, pick.pickType)} pick={pick} game={gameById.get(pick.gameId)} />
+              <PickChip key={`${pick.team}-${pick.pickType}`} pick={pick} game={gameById.get(pick.gameId)} />
             ))}
           </Box>
           {remaining > 0 && (
@@ -152,40 +144,47 @@ interface PickChipProps {
   game: GameView | undefined;
 }
 
-// Color/icon follow the style guide's pick-state semantics: success = won, error = lost, and a
-// plain default chip otherwise — a lock icon distinguishes "kicked off, not decided yet" (can't
-// be unselected anymore) from "still editable," without reaching for warning/amber, which the
-// style guide explicitly rules out for pick-state indicators.
-// width: '100%' fills its grid column exactly (rather than sizing to content, which is what let
-// chips overflow a wrapping row); the label overflow guard truncates gracefully on the rare
-// label that's still too wide for its column instead of ever breaking the one-row layout.
+// The bubble is the team alone, colored by result (style guide's pick-state semantics: success =
+// won, error = lost, default otherwise — never warning/amber). Everything else sits on the line
+// under it: the line itself ("+16.5", or an Over/Under pick's "O 37.5", which is what tells it apart
+// from a spread pick on the same team) and the state icon — check/close once decided, a lock once
+// kicked off but undecided. An icon or an "O"/"U" suffix inside the bubble left a four-across row
+// no room for the team name on a phone ("M…", "BU…").
+// width: '100%' fills its grid column exactly; the label overflow guard truncates the rare label
+// that's still too wide instead of ever breaking the one-row layout.
 const chipSx = {
   width: '100%',
   '& .MuiChip-label': { overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' },
 } as const;
 
-// The pick's line sits under its chip, so "DET" reads as "DET +16.5" and an Over/Under pick shows
-// its own total — the chip itself stays one short label that fits its column.
+const iconSx = { fontSize: 14, flexShrink: 0 } as const;
+
 function PickChip({ pick, game }: PickChipProps) {
-  const label = pickLabel(pick.team, pick.pickType);
+  const result = pickCovers(game, pick.team, pick.pickType);
+  const locked = game ? isGameLocked(game) : false;
   const line = pickLine(game, pick.team, pick.pickType);
+  const icon = result === true ? <CheckIcon color="success" titleAccess="Won" sx={iconSx} />
+    : result === false ? <CloseIcon color="error" titleAccess="Lost" sx={iconSx} />
+    : locked ? <LockIcon titleAccess="Locked" sx={iconSx} />
+    : null;
+  const color = result === true ? 'success' : result === false ? 'error' : 'default';
+
   return (
-    <Box sx={{ minWidth: 0, textAlign: 'center' }}>
-      <PickResultChip label={label} pick={pick} game={game} />
-      {line && (
-        <Typography data-testid={`pick-line-${label}`} variant="caption" color="text.secondary" sx={{ display: 'block', mt: 0.25 }}>
-          {line}
-        </Typography>
+    <Box sx={{ minWidth: 0 }}>
+      <Chip label={pick.team} size="small" color={color} sx={chipSx} />
+      {(line || icon) && (
+        <Stack
+          data-testid={`pick-line-${pick.team}-${pick.pickType}`}
+          direction="row"
+          spacing={0.25}
+          justifyContent="center"
+          alignItems="center"
+          sx={{ mt: 0.25, color: 'text.secondary' }}
+        >
+          {icon}
+          {line && <Typography variant="caption" sx={{ whiteSpace: 'nowrap' }}>{line}</Typography>}
+        </Stack>
       )}
     </Box>
   );
-}
-
-function PickResultChip({ label, pick, game }: PickChipProps & { label: string }) {
-  const result = pickCovers(game, pick.team, pick.pickType);
-  const locked = game ? isGameLocked(game) : false;
-
-  if (result === true) return <Chip label={label} size="small" color="success" icon={<CheckIcon />} sx={chipSx} />;
-  if (result === false) return <Chip label={label} size="small" color="error" icon={<CloseIcon />} sx={chipSx} />;
-  return <Chip label={label} size="small" icon={locked ? <LockIcon /> : undefined} sx={chipSx} />;
 }
