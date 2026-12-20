@@ -13,21 +13,21 @@ const game: GameView = {
 
 describe('pickLine', () => {
   it("shows the away team's own teased spread", () => {
-    expect(pickLine(game, 'DET', 'Spread')).toBe('+16.5');
+    expect(pickLine(game, 'DET', 'Spread')).toEqual({ text: '+16.5' });
   });
 
   it("shows the home team's own teased spread, not the away side negated", () => {
-    expect(pickLine(game, 'MIN', 'Spread')).toBe('+3.5');
+    expect(pickLine(game, 'MIN', 'Spread')).toEqual({ text: '+3.5' });
   });
 
   it('shows a negative spread with its sign and a zero spread as PK', () => {
-    expect(pickLine({ ...game, homeSpread: -6.5 }, 'MIN', 'Spread')).toBe('-6.5');
-    expect(pickLine({ ...game, homeSpread: 0 }, 'MIN', 'Spread')).toBe('PK');
+    expect(pickLine({ ...game, homeSpread: -6.5 }, 'MIN', 'Spread')).toEqual({ text: '-6.5' });
+    expect(pickLine({ ...game, homeSpread: 0 }, 'MIN', 'Spread')).toEqual({ text: 'PK' });
   });
 
   it("shows an Over pick's own threshold and an Under pick's own threshold", () => {
-    expect(pickLine(game, 'MIN', 'Over')).toBe('▲ 37.5');
-    expect(pickLine(game, 'MIN', 'Under')).toBe('▼ 57.5');
+    expect(pickLine(game, 'MIN', 'Over')).toEqual({ text: '▲ 37.5', spoken: 'Over 37.5' });
+    expect(pickLine(game, 'MIN', 'Under')).toEqual({ text: '▼ 57.5', spoken: 'Under 57.5' });
   });
 
   it('returns null when the game or its line is missing', () => {

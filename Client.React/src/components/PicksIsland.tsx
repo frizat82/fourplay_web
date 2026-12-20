@@ -162,12 +162,6 @@ const chipSx = {
 const rowSx = { display: 'block', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', textAlign: 'center' } as const;
 const iconSx = { fontSize: 12, mr: '2px', verticalAlign: '-1px' } as const;
 
-// A total's arrow read out as a word ("Over 48.5"), not "black up-pointing triangle".
-function spokenLine(pickType: PickView['pickType'], line: string): string | undefined {
-  if (pickType === 'Over' || pickType === 'Under') return `${pickType} ${line.slice(2)}`;
-  return undefined;
-}
-
 function PickChip({ pick, game }: PickChipProps) {
   const result = pickCovers(game, pick.team, pick.pickType);
   const locked = game ? isGameLocked(game) : false;
@@ -189,8 +183,8 @@ function PickChip({ pick, game }: PickChipProps) {
             {icon}{pick.team}
           </Box>
           {line && (
-            <Box component="span" data-testid={`pick-line-${pick.team}-${pick.pickType}`} aria-label={spokenLine(pick.pickType, line)} sx={{ ...rowSx, fontWeight: 600, fontSize: 12, lineHeight: '14px' }}>
-              {line}
+            <Box component="span" data-testid={`pick-line-${pick.team}-${pick.pickType}`} aria-label={line.spoken} sx={{ ...rowSx, fontWeight: 600, fontSize: 12, lineHeight: '14px' }}>
+              {line.text}
             </Box>
           )}
         </>
