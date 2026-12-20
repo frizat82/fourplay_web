@@ -1,8 +1,20 @@
 import { test, expect } from '@playwright/test';
 import { mockAuth } from './helpers/auth';
 
-// A browser that could subscribe (permission not blocked) but hasn't: what a new phone looks like.
-test.use({ permissions: ['notifications'] });
+// A device that could turn notifications on but never subscribed: what a new phone looks like.
+// Set up in the page rather than taken from the test browser, whose Web Push support and default
+// notification permission differ between builds (CI's headless shell vs a full Chromium), so the
+// banner's own gating would otherwise decide these tests instead of the behavior under test.
+test.beforeEach(async ({ page }) => {
+  await page.addInitScript(() => {
+    const w = window as unknown as Record<string, unknown>;
+    if (!('PushManager' in window)) w.PushManager = function PushManager() {};
+    const FakeNotification = function Notification() {} as unknown as Record<string, unknown>;
+    FakeNotification.permission = 'default';
+    FakeNotification.requestPermission = async () => 'default';
+    w.Notification = FakeNotification;
+  });
+});
 
 test.describe('"Notifications aren\'t on for this device" banner', () => {
   test('shows on the home page when alerts reach another device, and Turn on opens the settings', async ({ page }) => {
