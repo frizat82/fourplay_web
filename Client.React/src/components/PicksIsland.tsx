@@ -157,7 +157,8 @@ const chipSx = {
   '& .MuiChip-label': { overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' },
 } as const;
 
-const iconSx = { fontSize: 12, flexShrink: 0 } as const;
+const ICON_PX = 12;
+const iconSx = { fontSize: ICON_PX } as const;
 
 function PickChip({ pick, game }: PickChipProps) {
   const result = pickCovers(game, pick.team, pick.pickType);
@@ -168,36 +169,32 @@ function PickChip({ pick, game }: PickChipProps) {
     : locked ? <LockIcon color="inherit" titleAccess="Locked" sx={iconSx} />
     : null;
   const color = result === true ? 'success' : result === false ? 'error' : 'default';
-  // The line's box, its outline, its text and its icon share one color: the result's once decided
-  // (full opacity, style guide), grey until then.
+  // The line and its icon share one color: the result's once decided (full opacity, style guide),
+  // grey until then.
   const lineColor = color === 'default' ? 'text.secondary' : `${color}.main`;
 
   return (
     <Box sx={{ minWidth: 0 }}>
       <Chip label={pick.team} size="small" color={color} sx={chipSx} />
       {(line || icon) && (
-        // One box per pick, the width of its bubble: icon and line together, so a result reads at
-        // a glance and every box lines up under its own bubble.
-        <Stack
+        // One slot per pick, the width of its bubble, carrying the result in color alone (no
+        // outline). Once there's an icon it takes a fixed column at the left edge and the line is
+        // centered in the rest, so every pick's number sits the same way in its slot whatever its
+        // width ("+3.5" and "O 48.5" alike).
+        <Box
           data-testid={`pick-line-${pick.team}-${pick.pickType}`}
-          direction="row"
-          spacing={0.125}
-          justifyContent="center"
-          alignItems="center"
           sx={{
             mt: 0.5,
-            height: 22,
-            px: 0,
-            overflow: 'hidden',
-            border: '1px solid',
-            borderColor: color === 'default' ? 'divider' : lineColor,
-            borderRadius: '6px',
+            height: 18,
+            display: 'grid',
+            gridTemplateColumns: icon ? `${ICON_PX}px 1fr` : '1fr',
+            alignItems: 'center',
             color: lineColor,
           }}
         >
           {icon}
-          {line && <Typography variant="caption" fontWeight={600} sx={{ fontSize: 11, letterSpacing: '-0.02em', whiteSpace: 'nowrap', lineHeight: 1 }}>{line}</Typography>}
-        </Stack>
+          {line && <Typography variant="caption" fontWeight={600} sx={{ fontSize: 11, letterSpacing: '-0.02em', whiteSpace: 'nowrap', lineHeight: 1, textAlign: 'center' }}>{line}</Typography>}
+        </Box>
       )}
     </Box>
   );

@@ -175,25 +175,18 @@ describe('PicksIsland', () => {
     expect(getComputedStyle(screen.getByTestId('pick-line-MIA-Spread')).color).toBe(toRgb(palette.error.main));
   });
 
-  // Each line is its own box under its bubble, outlined in the result's color, so a decided pick
-  // stands out at a glance.
-  it("boxes each pick's line, outlined in its result's color", async () => {
+  // The line under a bubble carries its result in color alone — no outline around it.
+  it("shows each pick's line without a border around it", async () => {
     sessionState.availableLeagues = [makeLeague(1, 'Demo League')];
     const adapter = makeAdapter(vi.fn().mockResolvedValue(makeLoadedWeek({
-      requiredPicks: 2,
+      requiredPicks: 1,
       games: [makeGame({ gameStatus: 'final', homeCovers: true, awayCovers: false })],
-      userPicks: [
-        { gameId: 'BUFvsMIA', team: 'BUF', pickType: 'Spread', userId: 'user-1', userName: 'Alice' },
-        { gameId: 'BUFvsMIA', team: 'MIA', pickType: 'Spread', userId: 'user-1', userName: 'Alice' },
-      ],
+      userPicks: [{ gameId: 'BUFvsMIA', team: 'BUF', pickType: 'Spread', userId: 'user-1', userName: 'Alice' }],
     })));
     renderWithClient(adapter);
 
-    const { palette } = createTheme();
-    const won = getComputedStyle(await screen.findByTestId('pick-line-BUF-Spread'));
-    expect(won.borderTopStyle).toBe('solid');
-    expect(won.borderTopColor).toBe(toRgb(palette.success.main));
-    expect(getComputedStyle(screen.getByTestId('pick-line-MIA-Spread')).borderTopColor).toBe(toRgb(palette.error.main));
+    const line = getComputedStyle(await screen.findByTestId('pick-line-BUF-Spread'));
+    expect(['', 'none']).toContain(line.borderTopStyle);
   });
 
   // An icon inside the bubble ate the room its team name needed ("M…"): result and lock icons sit
