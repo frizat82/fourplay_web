@@ -7,7 +7,7 @@ import { useQuery } from '@tanstack/react-query';
 import { useSession } from '../services/session';
 import { useAuth } from '../services/auth';
 import { useLeagueStartWeek } from '../utils/useLeagueStartWeek';
-import { isGameLocked, isWeekExcludedFromSeason, pickCovers } from '../utils/gameHelpers';
+import { isGameLocked, isWeekExcludedFromSeason, pickCovers, pickLine } from '../utils/gameHelpers';
 import { picksQueryKey, type SportAdapter, type GameView, type PickView } from '../services/sportAdapter';
 
 interface PicksIslandProps {
@@ -15,10 +15,11 @@ interface PicksIslandProps {
 }
 
 /**
- * "Quick view" of the current week's picks — no spreads, just which teams are picked and how
- * many more are needed. Shared by PicksPage (implicitly, via the identical query key below) and
- * the home page: both read the exact same React Query cache entry per league, so opening this on
- * the home page costs no extra request once PicksPage has already loaded, and vice versa.
+ * "Quick view" of the current week's picks — which teams are picked, each with the teased line it's
+ * graded against, and how many more are needed. Shared by PicksPage (implicitly, via the identical
+ * query key below) and the home page: both read the exact same React Query cache entry per league,
+ * so opening this on the home page costs no extra request once PicksPage has already loaded, and
+ * vice versa.
  */
 export default function PicksIsland({ adapter }: PicksIslandProps) {
   const { availableLeagues, leaguesLoaded } = useSession();
@@ -49,14 +50,6 @@ interface LeaguePicksSummaryProps {
   leagueId: number;
   leagueName: string;
   userId: string;
-}
-
-// Team label for the quick view — Over/Under picks reference the home team (gameHelpers/cfbAdapter
-// convention), so they need a suffix to read as distinct picks rather than a duplicate team chip.
-function pickLabel(team: string, pickType: string): string {
-  if (pickType === 'Over') return `${team} O`;
-  if (pickType === 'Under') return `${team} U`;
-  return team;
 }
 
 function LeaguePicksSummary({ adapter, leagueId, leagueName, userId }: LeaguePicksSummaryProps) {
@@ -132,7 +125,7 @@ function LeaguePicksSummary({ adapter, leagueId, leagueName, userId }: LeaguePic
             }}
           >
             {data.userPicks.map(pick => (
-              <PickChip key={pickLabel(pick.team, pick.pickType)} pick={pick} game={gameById.get(pick.gameId)} />
+              <PickChip key={`${pick.team}-${pick.pickType}`} pick={pick} game={gameById.get(pick.gameId)} />
             ))}
           </Box>
           {remaining > 0 && (
@@ -151,24 +144,58 @@ interface PickChipProps {
   game: GameView | undefined;
 }
 
-// Color/icon follow the style guide's pick-state semantics: success = won, error = lost, and a
-// plain default chip otherwise — a lock icon distinguishes "kicked off, not decided yet" (can't
-// be unselected anymore) from "still editable," without reaching for warning/amber, which the
-// style guide explicitly rules out for pick-state indicators.
-// width: '100%' fills its grid column exactly (rather than sizing to content, which is what let
-// chips overflow a wrapping row); the label overflow guard truncates gracefully on the rare
-// label that's still too wide for its column instead of ever breaking the one-row layout.
+// Each pick is one bubble: the team on top — its state icon before it (check/close once decided,
+// a lock once kicked off but undecided) — and its line under it ("+16.5", or an Over/Under pick's
+// "▲ 48.5" / "▼ 51", which is what tells it apart from a spread pick on the same team). The bubble's color
+// is the result (style guide's pick-state semantics: success = won, error = lost, default
+// otherwise — never warning/amber). Keeping everything inside one bubble means nothing hangs
+// outside it; the overflow guards truncate the rare row still too wide for its grid column
+// instead of ever breaking the one-row layout.
 const chipSx = {
   width: '100%',
-  '& .MuiChip-label': { overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' },
+  height: 'auto',
+  borderRadius: '12px',
+  py: 0.5,
+  '& .MuiChip-label': { px: 0.5, minWidth: 0, width: '100%' },
 } as const;
 
+const rowSx = { display: 'block', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', textAlign: 'center' } as const;
+// Present for screen readers only (the standard clip pattern): a total's spoken form, "Over 48.5".
+const visuallyHidden = { position: 'absolute', width: '1px', height: '1px', p: 0, m: '-1px', overflow: 'hidden', clip: 'rect(0 0 0 0)', whiteSpace: 'nowrap', border: 0 } as const;
+const iconSx = { fontSize: 12, mr: '2px', verticalAlign: '-1px' } as const;
+
 function PickChip({ pick, game }: PickChipProps) {
-  const label = pickLabel(pick.team, pick.pickType);
   const result = pickCovers(game, pick.team, pick.pickType);
   const locked = game ? isGameLocked(game) : false;
+  const line = pickLine(game, pick.team, pick.pickType);
+  const icon = result === true ? <CheckIcon titleAccess="Won" sx={iconSx} />
+    : result === false ? <CloseIcon titleAccess="Lost" sx={iconSx} />
+    : locked ? <LockIcon titleAccess="Locked" sx={iconSx} />
+    : null;
+  const color = result === true ? 'success' : result === false ? 'error' : 'default';
 
-  if (result === true) return <Chip label={label} size="small" color="success" icon={<CheckIcon />} sx={chipSx} />;
-  if (result === false) return <Chip label={label} size="small" color="error" icon={<CloseIcon />} sx={chipSx} />;
-  return <Chip label={label} size="small" icon={locked ? <LockIcon /> : undefined} sx={chipSx} />;
+  return (
+    <Chip
+      size="small"
+      color={color}
+      sx={chipSx}
+      label={
+        <>
+          <Box component="span" data-testid={`pick-name-${pick.team}-${pick.pickType}`} sx={{ ...rowSx, fontWeight: 700, fontSize: 13, lineHeight: '16px' }}>
+            {icon}{pick.team}
+          </Box>
+          {line && (
+            <Box component="span" data-testid={`pick-line-${pick.team}-${pick.pickType}`} sx={{ ...rowSx, fontWeight: 600, fontSize: 12, lineHeight: '14px' }}>
+              {line.spoken ? (
+                <>
+                  <span aria-hidden="true">{line.text}</span>
+                  <Box component="span" sx={visuallyHidden}>{line.spoken}</Box>
+                </>
+              ) : line.text}
+            </Box>
+          )}
+        </>
+      }
+    />
+  );
 }
