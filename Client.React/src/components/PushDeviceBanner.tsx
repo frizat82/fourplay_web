@@ -5,7 +5,7 @@ import CloseIcon from '@mui/icons-material/Close';
 import { useSportContext } from '../services/sport';
 import { getExistingPushSubscription, isInstalledPwa, isIos, isPushSupported } from '../services/push';
 import { getPushDeviceCount } from '../api/notifications';
-import { shouldShowPushDevicePrompt } from '../utils/pushDevicePrompt';
+import { canPromptOnThisDevice } from '../utils/pushDevicePrompt';
 
 const dismissedKey = (sport: string) => `FourPlayWebApp.PushDevicePromptDismissed.${sport}`;
 
@@ -24,25 +24,20 @@ export default function PushDeviceBanner() {
     let cancelled = false;
     (async () => {
       const pushSupported = isPushSupported();
-      const base = {
+      const allowed = canPromptOnThisDevice({
         pushSupported,
         iosNotInstalled: isIos() && !isInstalledPwa(),
-        permission: pushSupported ? Notification.permission : 'default' as NotificationPermission,
+        permission: pushSupported ? Notification.permission : 'default',
         dismissed: localStorage.getItem(dismissedKey(sport)) === '1',
-        subscribedHere: false,
-        otherDeviceCount: 1,
-      };
-      // Settle everything this device knows first, so the server is only asked when the answer
-      // can change what's shown.
-      if (!shouldShowPushDevicePrompt(base)) return;
-      if (await getExistingPushSubscription()) return;
-      let otherDeviceCount: number | null = null;
+      });
+      // Settle what this device knows first; the server is asked only when its answer decides it.
+      if (!allowed || await getExistingPushSubscription()) return;
       try {
-        otherDeviceCount = (await getPushDeviceCount(sport)).count;
+        const { count } = await getPushDeviceCount(sport);
+        if (!cancelled) setShow(count > 0);
       } catch {
         // Unknown: say nothing rather than nag on a guess.
       }
-      if (!cancelled) setShow(shouldShowPushDevicePrompt({ ...base, otherDeviceCount }));
     })();
     return () => { cancelled = true; };
   }, [sport]);
