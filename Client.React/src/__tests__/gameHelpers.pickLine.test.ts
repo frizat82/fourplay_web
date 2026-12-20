@@ -26,8 +26,8 @@ describe('pickLine', () => {
   });
 
   it("shows an Over pick's own threshold and an Under pick's own threshold", () => {
-    expect(pickLine(game, 'MIN', 'Over')).toBe('O 37.5');
-    expect(pickLine(game, 'MIN', 'Under')).toBe('U 57.5');
+    expect(pickLine(game, 'MIN', 'Over')).toBe('▲ 37.5');
+    expect(pickLine(game, 'MIN', 'Under')).toBe('▼ 57.5');
   });
 
   it('returns null when the game or its line is missing', () => {

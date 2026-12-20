@@ -5,7 +5,7 @@ Notable changes to IV League, most recent first. For admins — see the version 
 Format: `## ` release headings and single-line `- ` bullets only — no bold, links, or multi-line/nested bullets. The admin Changelog page renders this with a small hand-rolled parser (`parseChangelog.ts`), not a full Markdown engine; anything outside this subset renders as literal syntax instead of being formatted. A test guards this file against drifting outside the subset.
 
 ## 2026-12-19
-- Your Picks: each picked team now shows its line underneath (e.g. DET +16.5, or O 37.5 / U 57.5 for Over/Under), with the win, loss and lock icons moved beside the line so team names are no longer cut off.
+- Your Picks: each pick's bubble now shows its line under the team name (e.g. DET +16.5, or ▲ 48.5 / ▼ 51 for Over/Under), with the win, loss or lock icon beside the team name.
 
 ## 2026-12-11
 - Admins: a daily Schedule Check job compares the NFL and CFB schedules with ESPN and posts to the job-failure Discord channel if a postseason game would fall outside its round.
