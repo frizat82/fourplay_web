@@ -157,9 +157,7 @@ const chipSx = {
   '& .MuiChip-label': { overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' },
 } as const;
 
-// The icon hangs off the line's left edge (absolutely positioned), so the line itself stays
-// centered under its bubble — the same spot with or without an icon.
-const iconSx = { fontSize: 14, position: 'absolute', right: '100%', top: '50%', transform: 'translateY(-50%)', mr: 0.25 } as const;
+const iconSx = { fontSize: 12, flexShrink: 0 } as const;
 
 function PickChip({ pick, game }: PickChipProps) {
   const result = pickCovers(game, pick.team, pick.pickType);
@@ -170,23 +168,36 @@ function PickChip({ pick, game }: PickChipProps) {
     : locked ? <LockIcon color="inherit" titleAccess="Locked" sx={iconSx} />
     : null;
   const color = result === true ? 'success' : result === false ? 'error' : 'default';
-  // The line and its icon share one color: the result's once decided, grey until then.
+  // The line's box, its outline, its text and its icon share one color: the result's once decided
+  // (full opacity, style guide), grey until then.
   const lineColor = color === 'default' ? 'text.secondary' : `${color}.main`;
 
   return (
     <Box sx={{ minWidth: 0 }}>
       <Chip label={pick.team} size="small" color={color} sx={chipSx} />
       {(line || icon) && (
-        <Box sx={{ mt: 0.25, textAlign: 'center', lineHeight: 0 }}>
-          <Typography
-            data-testid={`pick-line-${pick.team}-${pick.pickType}`}
-            variant="caption"
-            sx={{ position: 'relative', display: 'inline-block', whiteSpace: 'nowrap', color: lineColor, minHeight: 14 }}
-          >
-            {icon}
-            {line}
-          </Typography>
-        </Box>
+        // One box per pick, the width of its bubble: icon and line together, so a result reads at
+        // a glance and every box lines up under its own bubble.
+        <Stack
+          data-testid={`pick-line-${pick.team}-${pick.pickType}`}
+          direction="row"
+          spacing={0.125}
+          justifyContent="center"
+          alignItems="center"
+          sx={{
+            mt: 0.5,
+            height: 22,
+            px: 0,
+            overflow: 'hidden',
+            border: '1px solid',
+            borderColor: color === 'default' ? 'divider' : lineColor,
+            borderRadius: '6px',
+            color: lineColor,
+          }}
+        >
+          {icon}
+          {line && <Typography variant="caption" fontWeight={600} sx={{ fontSize: 11, letterSpacing: '-0.02em', whiteSpace: 'nowrap', lineHeight: 1 }}>{line}</Typography>}
+        </Stack>
       )}
     </Box>
   );

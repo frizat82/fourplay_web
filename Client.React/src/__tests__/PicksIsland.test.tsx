@@ -175,6 +175,27 @@ describe('PicksIsland', () => {
     expect(getComputedStyle(screen.getByTestId('pick-line-MIA-Spread')).color).toBe(toRgb(palette.error.main));
   });
 
+  // Each line is its own box under its bubble, outlined in the result's color, so a decided pick
+  // stands out at a glance.
+  it("boxes each pick's line, outlined in its result's color", async () => {
+    sessionState.availableLeagues = [makeLeague(1, 'Demo League')];
+    const adapter = makeAdapter(vi.fn().mockResolvedValue(makeLoadedWeek({
+      requiredPicks: 2,
+      games: [makeGame({ gameStatus: 'final', homeCovers: true, awayCovers: false })],
+      userPicks: [
+        { gameId: 'BUFvsMIA', team: 'BUF', pickType: 'Spread', userId: 'user-1', userName: 'Alice' },
+        { gameId: 'BUFvsMIA', team: 'MIA', pickType: 'Spread', userId: 'user-1', userName: 'Alice' },
+      ],
+    })));
+    renderWithClient(adapter);
+
+    const { palette } = createTheme();
+    const won = getComputedStyle(await screen.findByTestId('pick-line-BUF-Spread'));
+    expect(won.borderTopStyle).toBe('solid');
+    expect(won.borderTopColor).toBe(toRgb(palette.success.main));
+    expect(getComputedStyle(screen.getByTestId('pick-line-MIA-Spread')).borderTopColor).toBe(toRgb(palette.error.main));
+  });
+
   // An icon inside the bubble ate the room its team name needed ("M…"): result and lock icons sit
   // beside the line under it, never in the bubble.
   it('keeps result and lock icons out of the bubble so its team name has the room', async () => {
