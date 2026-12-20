@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/react';
+import { render, screen, within } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { vi } from 'vitest';
 import PicksIsland from '../components/PicksIsland';
@@ -271,9 +271,13 @@ describe('PicksIsland', () => {
 
     expect(await screen.findByTestId('pick-line-BUF-Over')).toHaveTextContent('▲ 37.5');
     expect(screen.getByTestId('pick-line-BUF-Under')).toHaveTextContent('▼ 57.5');
-    // The arrows are read out as words, not "black up-pointing triangle".
-    expect(screen.getByLabelText('Over 37.5')).toBe(screen.getByTestId('pick-line-BUF-Over'));
-    expect(screen.getByLabelText('Under 57.5')).toBe(screen.getByTestId('pick-line-BUF-Under'));
+    // The arrows are read out as words, not "black up-pointing triangle": the arrow text is hidden
+    // from screen readers (aria-label on a plain span is ignored by VoiceOver) and real text says it.
+    for (const [type, shown, spoken] of [['Over', '▲ 37.5', 'Over 37.5'], ['Under', '▼ 57.5', 'Under 57.5']]) {
+      const line = screen.getByTestId(`pick-line-BUF-${type}`);
+      expect(within(line).getByText(shown)).toHaveAttribute('aria-hidden', 'true');
+      expect(within(line).getByText(spoken)).not.toHaveAttribute('aria-hidden');
+    }
   });
 
   it("shows no line under a pick whose game isn't in the loaded week", async () => {

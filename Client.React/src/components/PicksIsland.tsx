@@ -160,6 +160,8 @@ const chipSx = {
 } as const;
 
 const rowSx = { display: 'block', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', textAlign: 'center' } as const;
+// Present for screen readers only (the standard clip pattern): a total's spoken form, "Over 48.5".
+const visuallyHidden = { position: 'absolute', width: '1px', height: '1px', p: 0, m: '-1px', overflow: 'hidden', clip: 'rect(0 0 0 0)', whiteSpace: 'nowrap', border: 0 } as const;
 const iconSx = { fontSize: 12, mr: '2px', verticalAlign: '-1px' } as const;
 
 function PickChip({ pick, game }: PickChipProps) {
@@ -183,8 +185,13 @@ function PickChip({ pick, game }: PickChipProps) {
             {icon}{pick.team}
           </Box>
           {line && (
-            <Box component="span" data-testid={`pick-line-${pick.team}-${pick.pickType}`} aria-label={line.spoken} sx={{ ...rowSx, fontWeight: 600, fontSize: 12, lineHeight: '14px' }}>
-              {line.text}
+            <Box component="span" data-testid={`pick-line-${pick.team}-${pick.pickType}`} sx={{ ...rowSx, fontWeight: 600, fontSize: 12, lineHeight: '14px' }}>
+              {line.spoken ? (
+                <>
+                  <span aria-hidden="true">{line.text}</span>
+                  <Box component="span" sx={visuallyHidden}>{line.spoken}</Box>
+                </>
+              ) : line.text}
             </Box>
           )}
         </>
