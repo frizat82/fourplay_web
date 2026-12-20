@@ -64,6 +64,8 @@ export interface SetupRoutesOptions {
   gameStarted?: boolean;
   /** Override the authenticated user returned by /api/auth/me (default: TEST_USER) */
   authUser?: UserInfo;
+  /** Devices that get this sport's push alerts (default 0: never opted in, so no banner) */
+  pushDeviceCount?: number;
 }
 
 /**
@@ -81,6 +83,7 @@ export async function setupRoutes(page: Page, options: SetupRoutesOptions = {}):
     season = TEST_SEASON,
     gameStarted = false,
     authUser = TEST_USER,
+    pushDeviceCount = 0,
   } = options;
 
   const bufSpread = createSpreadResponse('BUF', -3.5, 48.5, 48.5);
@@ -146,6 +149,11 @@ export async function setupRoutes(page: Page, options: SetupRoutesOptions = {}):
 
     if (url.includes('/api/notifications/preferences') && method === 'PUT') {
       void route.fulfill({ status: 200, contentType: 'application/json', body: route.request().postData() ?? '{}' });
+      return;
+    }
+
+    if (url.includes('/api/notifications/devices') && method === 'GET') {
+      void route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ count: pushDeviceCount }) });
       return;
     }
 

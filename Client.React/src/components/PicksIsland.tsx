@@ -4,6 +4,7 @@ import CheckIcon from '@mui/icons-material/Check';
 import CloseIcon from '@mui/icons-material/Close';
 import LockIcon from '@mui/icons-material/Lock';
 import { useQuery } from '@tanstack/react-query';
+import { Link as RouterLink } from 'react-router-dom';
 import { useSession } from '../services/session';
 import { useAuth } from '../services/auth';
 import { useLeagueStartWeek } from '../utils/useLeagueStartWeek';
@@ -178,6 +179,12 @@ function PickChip({ pick, game }: PickChipProps) {
     <Chip
       size="small"
       color={color}
+      // Tap a pick to see its game: the Scores page's ?team= deep link (shared with push
+      // notifications) scrolls to that game and outlines it. An Over/Under pick's team is its
+      // game's home team, so it finds the same game.
+      component={RouterLink}
+      to={`/scores?team=${encodeURIComponent(pick.team)}`}
+      clickable
       sx={chipSx}
       label={
         <>
