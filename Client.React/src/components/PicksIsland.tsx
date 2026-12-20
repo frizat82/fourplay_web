@@ -157,33 +157,36 @@ const chipSx = {
   '& .MuiChip-label': { overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' },
 } as const;
 
-const iconSx = { fontSize: 14, flexShrink: 0 } as const;
+// The icon hangs off the line's left edge (absolutely positioned), so the line itself stays
+// centered under its bubble — the same spot with or without an icon.
+const iconSx = { fontSize: 14, position: 'absolute', right: '100%', top: '50%', transform: 'translateY(-50%)', mr: 0.25 } as const;
 
 function PickChip({ pick, game }: PickChipProps) {
   const result = pickCovers(game, pick.team, pick.pickType);
   const locked = game ? isGameLocked(game) : false;
   const line = pickLine(game, pick.team, pick.pickType);
-  const icon = result === true ? <CheckIcon color="success" titleAccess="Won" sx={iconSx} />
-    : result === false ? <CloseIcon color="error" titleAccess="Lost" sx={iconSx} />
-    : locked ? <LockIcon titleAccess="Locked" sx={iconSx} />
+  const icon = result === true ? <CheckIcon color="inherit" titleAccess="Won" sx={iconSx} />
+    : result === false ? <CloseIcon color="inherit" titleAccess="Lost" sx={iconSx} />
+    : locked ? <LockIcon color="inherit" titleAccess="Locked" sx={iconSx} />
     : null;
   const color = result === true ? 'success' : result === false ? 'error' : 'default';
+  // The line and its icon share one color: the result's once decided, grey until then.
+  const lineColor = color === 'default' ? 'text.secondary' : `${color}.main`;
 
   return (
     <Box sx={{ minWidth: 0 }}>
       <Chip label={pick.team} size="small" color={color} sx={chipSx} />
       {(line || icon) && (
-        <Stack
-          data-testid={`pick-line-${pick.team}-${pick.pickType}`}
-          direction="row"
-          spacing={0.25}
-          justifyContent="center"
-          alignItems="center"
-          sx={{ mt: 0.25, color: 'text.secondary' }}
-        >
-          {icon}
-          {line && <Typography variant="caption" sx={{ whiteSpace: 'nowrap' }}>{line}</Typography>}
-        </Stack>
+        <Box sx={{ mt: 0.25, textAlign: 'center', lineHeight: 0 }}>
+          <Typography
+            data-testid={`pick-line-${pick.team}-${pick.pickType}`}
+            variant="caption"
+            sx={{ position: 'relative', display: 'inline-block', whiteSpace: 'nowrap', color: lineColor, minHeight: 14 }}
+          >
+            {icon}
+            {line}
+          </Typography>
+        </Box>
       )}
     </Box>
   );

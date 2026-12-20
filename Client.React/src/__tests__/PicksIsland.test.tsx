@@ -5,6 +5,12 @@ import PicksIsland from '../components/PicksIsland';
 import type { SportAdapter, LoadedWeek, GameView } from '../services/sportAdapter';
 import type { LeagueUserMappingDto } from '../types/league';
 import { mockLeagueJuiceEmpty } from '../test/fixtures';
+import { createTheme } from '@mui/material/styles';
+
+const toRgb = (hex: string) => {
+  const n = parseInt(hex.slice(1), 16);
+  return `rgb(${(n >> 16) & 255}, ${(n >> 8) & 255}, ${n & 255})`;
+};
 
 const sessionState = {
   availableLeagues: [] as LeagueUserMappingDto[],
@@ -147,6 +153,26 @@ describe('PicksIsland', () => {
     await screen.findByText('BUF');
     expect(screen.getByTestId('pick-line-BUF-Spread').querySelector('[data-testid="CheckIcon"]')).toBeInTheDocument();
     expect(container.querySelector('.MuiChip-colorSuccess')).toBeInTheDocument();
+  });
+
+  // The line under a decided pick wears its result, matching its icon: the theme's success color
+  // for a win, error for a loss (style guide semantics); grey until then.
+  it("colors a decided pick's line like its result: green when won, red when lost", async () => {
+    sessionState.availableLeagues = [makeLeague(1, 'Demo League')];
+    const adapter = makeAdapter(vi.fn().mockResolvedValue(makeLoadedWeek({
+      requiredPicks: 2,
+      games: [makeGame({ gameStatus: 'final', homeCovers: true, awayCovers: false })],
+      userPicks: [
+        { gameId: 'BUFvsMIA', team: 'BUF', pickType: 'Spread', userId: 'user-1', userName: 'Alice' },
+        { gameId: 'BUFvsMIA', team: 'MIA', pickType: 'Spread', userId: 'user-1', userName: 'Alice' },
+      ],
+    })));
+    renderWithClient(adapter);
+
+    const { palette } = createTheme();
+    const won = await screen.findByTestId('pick-line-BUF-Spread');
+    expect(getComputedStyle(won).color).toBe(toRgb(palette.success.main));
+    expect(getComputedStyle(screen.getByTestId('pick-line-MIA-Spread')).color).toBe(toRgb(palette.error.main));
   });
 
   // An icon inside the bubble ate the room its team name needed ("M…"): result and lock icons sit
