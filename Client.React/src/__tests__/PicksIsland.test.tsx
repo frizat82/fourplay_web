@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/react';
+import { render, screen, waitFor } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { vi } from 'vitest';
 import PicksIsland from '../components/PicksIsland';
@@ -187,6 +187,38 @@ describe('PicksIsland', () => {
 
     const line = getComputedStyle(await screen.findByTestId('pick-line-BUF-Spread'));
     expect(['', 'none']).toContain(line.borderTopStyle);
+  });
+
+  // The number under a bubble is never wider than the team name above it: measured in the
+  // browser, a line that's wider at full size is shrunk until it fits.
+  describe('fitting the line under its team name', () => {
+    // jsdom lays nothing out: give the team name and the line real widths. The line's width
+    // scales with its font size, as text does.
+    const LABEL_PX = 30;
+    const LINE_PX_AT_11 = 40;
+    let widthSpy: ReturnType<typeof vi.spyOn>;
+    beforeEach(() => {
+      widthSpy = vi.spyOn(HTMLElement.prototype, 'offsetWidth', 'get').mockImplementation(function (this: HTMLElement) {
+        if (this.dataset.fit === 'label') return LABEL_PX;
+        if (this.dataset.fit === 'line') return LINE_PX_AT_11 * parseFloat(this.style.fontSize || '11') / 11;
+        return 0;
+      });
+    });
+    afterEach(() => widthSpy.mockRestore());
+
+    it('shrinks a line wider than its team name until it fits', async () => {
+      sessionState.availableLeagues = [makeLeague(1, 'Demo League')];
+      const adapter = makeAdapter(vi.fn().mockResolvedValue(makeLoadedWeek({
+        requiredPicks: 1,
+        games: [makeGame({ overThreshold: 48.5 })],
+        userPicks: [{ gameId: 'BUFvsMIA', team: 'BUF', pickType: 'Over', userId: 'user-1', userName: 'Alice' }],
+      })));
+      renderWithClient(adapter);
+
+      const line = await screen.findByText('O 48.5');
+      // 11px * 30 / 40 = 8.25px — exactly the team name's width.
+      await waitFor(() => expect(line.style.fontSize).toBe('8.25px'));
+    });
   });
 
   // An icon inside the bubble ate the room its team name needed ("M…"): result and lock icons sit

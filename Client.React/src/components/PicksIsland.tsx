@@ -1,4 +1,4 @@
-import { useMemo } from 'react';
+import { useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Box, Chip, Paper, Stack, Typography } from '@mui/material';
 import CheckIcon from '@mui/icons-material/Check';
 import CloseIcon from '@mui/icons-material/Close';
@@ -8,6 +8,7 @@ import { useSession } from '../services/session';
 import { useAuth } from '../services/auth';
 import { useLeagueStartWeek } from '../utils/useLeagueStartWeek';
 import { isGameLocked, isWeekExcludedFromSeason, pickCovers, pickLine } from '../utils/gameHelpers';
+import { fitFontSize } from '../utils/fitFontSize';
 import { picksQueryKey, type SportAdapter, type GameView, type PickView } from '../services/sportAdapter';
 
 interface PicksIslandProps {
@@ -157,8 +158,38 @@ const chipSx = {
   '& .MuiChip-label': { overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' },
 } as const;
 
-const ICON_PX = 12;
-const iconSx = { fontSize: ICON_PX } as const;
+const iconSx = { fontSize: 12, position: 'absolute', right: '100%', top: '50%', transform: 'translateY(-50%)', mr: '2px' } as const;
+
+// The line's size, and the smallest it may shrink to so it's never wider than its team name.
+const LINE_FONT_PX = 11;
+const LINE_MIN_FONT_PX = 8;
+
+// Shrinks the line's font until it's no wider than the team name above it. Measured in the
+// browser (text widths depend on the font), again once the web font has loaded.
+function useLineFitsLabel(deps: unknown[]) {
+  const labelRef = useRef<HTMLSpanElement>(null);
+  const lineRef = useRef<HTMLSpanElement>(null);
+  const [fontSize, setFontSize] = useState(LINE_FONT_PX);
+
+  useLayoutEffect(() => {
+    let live = true;
+    const measure = () => {
+      const label = labelRef.current;
+      const line = lineRef.current;
+      if (!live || !label || !line) return;
+      // Width at the base size, from the current width (text width scales with font size).
+      const current = parseFloat(line.style.fontSize) || LINE_FONT_PX;
+      const widthAtBase = line.offsetWidth * LINE_FONT_PX / current;
+      setFontSize(fitFontSize({ base: LINE_FONT_PX, widthAtBase, maxWidth: label.offsetWidth, min: LINE_MIN_FONT_PX }));
+    };
+    measure();
+    void document.fonts?.ready.then(measure);
+    return () => { live = false; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- re-measure only when the texts change
+  }, deps);
+
+  return { labelRef, lineRef, fontSize };
+}
 
 function PickChip({ pick, game }: PickChipProps) {
   const result = pickCovers(game, pick.team, pick.pickType);
@@ -172,28 +203,35 @@ function PickChip({ pick, game }: PickChipProps) {
   // The line and its icon share one color: the result's once decided (full opacity, style guide),
   // grey until then.
   const lineColor = color === 'default' ? 'text.secondary' : `${color}.main`;
+  const { labelRef, lineRef, fontSize } = useLineFitsLabel([pick.team, line]);
 
   return (
     <Box sx={{ minWidth: 0 }}>
-      <Chip label={pick.team} size="small" color={color} sx={chipSx} />
+      <Chip label={<span ref={labelRef} data-fit="label">{pick.team}</span>} size="small" color={color} sx={chipSx} />
       {(line || icon) && (
-        // One slot per pick, the width of its bubble, carrying the result in color alone (no
-        // outline). Once there's an icon it takes a fixed column at the left edge and the line is
-        // centered in the rest, so every pick's number sits the same way in its slot whatever its
-        // width ("+3.5" and "O 48.5" alike).
+        // The number is centered under the team name and never wider than it (shrunk to fit if
+        // need be); its icon hangs off its left edge, so the number sits in the same place with
+        // or without one. No outline: the result shows in color alone.
         <Box
           data-testid={`pick-line-${pick.team}-${pick.pickType}`}
-          sx={{
-            mt: 0.5,
-            height: 18,
-            display: 'grid',
-            gridTemplateColumns: icon ? `${ICON_PX}px 1fr` : '1fr',
-            alignItems: 'center',
-            color: lineColor,
-          }}
+          sx={{ mt: 0.5, height: 18, display: 'flex', justifyContent: 'center', alignItems: 'center', color: lineColor }}
         >
-          {icon}
-          {line && <Typography variant="caption" fontWeight={600} sx={{ fontSize: 11, letterSpacing: '-0.02em', whiteSpace: 'nowrap', lineHeight: 1, textAlign: 'center' }}>{line}</Typography>}
+          <Box component="span" sx={{ position: 'relative', display: 'inline-flex', alignItems: 'center', minHeight: 12 }}>
+            {icon}
+            {line && (
+              <Typography
+                ref={lineRef}
+                data-fit="line"
+                component="span"
+                variant="caption"
+                fontWeight={600}
+                style={{ fontSize: `${fontSize}px` }}
+                sx={{ letterSpacing: '-0.02em', whiteSpace: 'nowrap', lineHeight: 1 }}
+              >
+                {line}
+              </Typography>
+            )}
+          </Box>
         </Box>
       )}
     </Box>
