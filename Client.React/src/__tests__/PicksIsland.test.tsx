@@ -1,6 +1,7 @@
 import { render, screen, within } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { vi } from 'vitest';
+import { MemoryRouter } from 'react-router-dom';
 import PicksIsland from '../components/PicksIsland';
 import type { SportAdapter, LoadedWeek, GameView } from '../services/sportAdapter';
 import type { LeagueUserMappingDto } from '../types/league';
@@ -42,9 +43,11 @@ function makeAdapter(loadCurrentGames: SportAdapter['loadCurrentGames']): SportA
 
 const renderWithClient = (adapter: SportAdapter, client = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: Infinity } } })) => {
   return render(
-    <QueryClientProvider client={client}>
-      <PicksIsland adapter={adapter} />
-    </QueryClientProvider>,
+    <MemoryRouter>
+      <QueryClientProvider client={client}>
+        <PicksIsland adapter={adapter} />
+      </QueryClientProvider>
+    </MemoryRouter>,
   );
 };
 
@@ -105,6 +108,22 @@ describe('PicksIsland', () => {
     expect(screen.getByTestId('pick-line-BUF-Spread')).toHaveTextContent('-3');
     expect(screen.getAllByText('BUF')).toHaveLength(2);
     expect(screen.queryByText('BUF O')).not.toBeInTheDocument();
+  });
+
+  it("links each bubble to its game on the Scores page, an Over/Under pick by the team it's on", async () => {
+    sessionState.availableLeagues = [makeLeague(1, 'Demo League')];
+    const adapter = makeAdapter(vi.fn().mockResolvedValue(makeLoadedWeek({
+      requiredPicks: 2,
+      userPicks: [
+        { gameId: 'g1', team: 'MIA', pickType: 'Spread', userId: 'user-1', userName: 'Alice' },
+        { gameId: 'g2', team: 'BUF', pickType: 'Over', userId: 'user-1', userName: 'Alice' },
+      ],
+    })));
+    renderWithClient(adapter);
+
+    const mia = (await screen.findByTestId('pick-name-MIA-Spread')).closest('a');
+    expect(mia).toHaveAttribute('href', '/scores?team=MIA');
+    expect(screen.getByTestId('pick-name-BUF-Over').closest('a')).toHaveAttribute('href', '/scores?team=BUF');
   });
 
   it('shows a not-released-yet message instead of picks when odds are not posted', async () => {

@@ -43,6 +43,18 @@ public class NotificationsController(
         return Ok(new VapidPublicKeyDto { PublicKey = vapidOptions.PublicKey! });
     }
 
+    // Counts the devices this sport's alerts actually reach: NotificationDispatcher only sends a
+    // sport's push to subscriptions saved for that sport, so a legacy null-sport row doesn't count.
+    [HttpGet("devices")]
+    public async Task<ActionResult<PushDeviceCountDto>> GetDeviceCount([FromQuery] LeagueType sport = LeagueType.Nfl)
+    {
+        if (!Enum.IsDefined(sport))
+            return BadRequest("Sport must be 0 (NFL) or 1 (CFB).");
+
+        var subscriptions = await subscriptionService.GetForUserAsync(CurrentUserId);
+        return Ok(new PushDeviceCountDto { Count = subscriptions.Count(s => s.Sport == sport) });
+    }
+
     [HttpPost("subscribe")]
     public async Task<IActionResult> Subscribe([FromBody] PushSubscriptionRequestDto request)
     {

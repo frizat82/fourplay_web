@@ -2,6 +2,7 @@ import { http } from './http';
 import type {
   MessageResponseDto,
   NotificationPreferencesDto,
+  PushDeviceCountDto,
   PushSubscriptionRequestDto,
   UnsubscribeRequestDto,
   VapidPublicKeyDto,
@@ -16,6 +17,12 @@ export async function getNotificationPreferences(sport: SportType) {
 
 export async function putNotificationPreferences(sport: SportType, payload: NotificationPreferencesDto) {
   const { data } = await http.put<NotificationPreferencesDto>('/api/notifications/preferences', payload, { params: { sport: toLeagueType(sport) } });
+  return data;
+}
+
+// How many of the user's devices get this sport's alerts (drives the "not on for this device" banner).
+export async function getPushDeviceCount(sport: SportType) {
+  const { data } = await http.get<PushDeviceCountDto>('/api/notifications/devices', { params: { sport: toLeagueType(sport) } });
   return data;
 }
 
