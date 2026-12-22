@@ -39,6 +39,19 @@ internal static class QuartzExtensions
         }
     }
 
+    internal static void ScheduleMissingOddsJob<TSpreadJob>(
+        this IServiceCollectionQuartzConfigurator q, JobKey job, string description)
+        where TSpreadJob : IFillsMissingOdds
+    {
+        q.ScheduleCstCronJob<MissingOddsJob<TSpreadJob>>(job, description, ($"{job.Name} Daily", description, "0 2 6 * * ?"));
+        // After the spread schedulers' own startup pass, which may be posting this week's spreads.
+        q.AddTrigger(trigger => trigger
+            .ForJob(job)
+            .WithIdentity($"{job.Name} Startup")
+            .WithDescription(description)
+            .StartAt(DateBuilder.FutureDate(120, IntervalUnit.Second)));
+    }
+
     private static ITriggerConfigurator WithCstCronSchedule(this ITriggerConfigurator trigger, string cronExpression) =>
         trigger.WithCronSchedule(cronExpression,
             x => x.WithMisfireHandlingInstructionFireAndProceed()

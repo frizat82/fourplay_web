@@ -43,10 +43,3 @@ export interface SpreadCalculationRequest extends SpreadRequest {
   otherTeamScore: number;
 }
 
-export interface BatchSpreadCalculationRequest {
-  calculations: SpreadCalculationRequest[];
-}
-
-export interface BatchSpreadCalculationResponse {
-  results: Record<string, SpreadCalculationResponse>;
-}

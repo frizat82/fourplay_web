@@ -75,15 +75,6 @@ export interface MemberPickCountDto {
   pickCount: number;
 }
 
-export interface NflWeekDto {
-  id: number;
-  nflWeek: number;
-  season: number;
-  startDate: string;
-  endDate: string;
-  dateCreated: string;
-}
-
 // A control-table row's scoring format — the server's shared ScoringFormat enum, by name
 // (frizat-b4g). Fixed to the row's RequiredPicks: 4/3/2/1/0.
 export type ScoringFormat = 'Standard' | 'Divisional' | 'Conference' | 'Final' | 'None';

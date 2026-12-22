@@ -1,11 +1,11 @@
 import { getCfbCurrentSlate, getCfbSlates, getCfbSpreads, getCfbScores as getCfbDbScores, getCfbUserPicks, getCfbAllPicks, getCfbPickCounts, addCfbPicks, deleteCfbPicks, removeMyCfbPick } from '../api/cfb';
 import { getCfbScoresForSlate, getCfbLiveGames } from '../api/espn';
-import { computeHomeCovers, computeAwayCovers, computeOverWins, computeUnderWins, isGameLive } from '../utils/gameHelpers';
 import type { CfbSlateDto, CfbSpreadDto, CfbScoreDto, CfbPickDto } from '../types/league';
-import type { EspnScores } from '../types/espn';
-import { getHomeTeamScore, getAwayTeamScore, toGameStatus, isHomeAway } from '../utils/gameHelpers';
+import type { Competition, EspnScores, EspnWeather } from '../types/espn';
+import type { LiveGame } from '../types/liveGame';
+import { isGameLive, getHomeTeamScore, getAwayTeamScore, toGameStatus, isHomeAway } from '../utils/gameHelpers';
 import type { SportAdapter, GameView, GameStatusValue, PickView, PickType, WeekState } from './sportAdapter';
-import { revealPicksForStartedGames, memoizeOnce, memoizeByKey, orFallback, pickCountsToMap } from './sportAdapter';
+import { toGameView, espnWeather, liveGamesByMatchup, splitScoresPicks, memoizeOnce, memoizeByKey, orFallback, pickCountsToMap } from './sportAdapter';
 
 /** Map CFB backend status strings to canonical GameStatusValue */
 
@@ -40,16 +40,16 @@ function buildGamesFromEspn(
   spreads: CfbSpreadDto[],
   espnData: EspnScores | null,
   dbScores: CfbScoreDto[],
-  liveGameMap: Map<string, import('../types/liveGame').LiveGame>,
+  liveGameMap: Map<string, LiveGame>,
 ): GameView[] {
   // frizat: joined by home team abbreviation, not an ESPN event id — a team plays at most one
   // game per slate (the scope every caller of this function already loads spreads/scores at), so
   // homeTeam alone is an unambiguous join key. Matches CfbSpreads/CfbScores' own natural key.
-  const espnMap = new Map<string, import('../types/espn').Competition>();
+  const espnMap = new Map<string, Competition>();
   // event.weather is a per-Event field (not per-Competition) — same shape ESPN returns for NFL
   // (see nflAdapter.ts's competitionToGameView), keyed here the same way as espnMap so it can be
   // looked up per game below.
-  const weatherMap = new Map<string, import('../types/espn').EspnWeather>();
+  const weatherMap = new Map<string, EspnWeather>();
   for (const event of espnData?.events ?? []) {
     for (const comp of event.competitions) {
       // isHomeAway handles both string ('home') and numeric (1) forms — our backend re-serializes
@@ -91,8 +91,7 @@ function buildGamesFromEspn(
       as_ = null;
     }
 
-    const key = `${sp.homeTeam}-${sp.awayTeam}`;
-    return {
+    return toGameView({
       // Unique within a single slate's spread list (the only scope this ever gets rendered in) —
       // a team plays at most one game per slate, same reasoning as the espnMap/dbMap join keys.
       id: sp.homeTeam,
@@ -106,10 +105,6 @@ function buildGamesFromEspn(
       awayScore: as_,
       gameStatus: status,
       gameTime: sp.gameTime,
-      homeCovers: computeHomeCovers(status, sp.homeTeamSpread, hs, as_),
-      awayCovers: computeAwayCovers(status, sp.awayTeamSpread, hs, as_),
-      overWins: computeOverWins(status, sp.over, hs, as_),
-      underWins: computeUnderWins(status, sp.under, hs, as_),
       spreadPostedAt: sp.dateCreated,
       homeRank: sp.homeTeamRank,
       awayRank: sp.awayTeamRank,
@@ -117,27 +112,14 @@ function buildGamesFromEspn(
       // nflAdapter.ts). Falls back to the DB's persisted weather columns — CfbScoresJob captures
       // Event.Weather onto CfbScores at FINAL, same as it does for score/status — for historical
       // slates where ESPN no longer has a live event to read weather from.
-      weather: weatherMap.has(sp.homeTeam)
+      weather: espnWeather(weatherMap.get(sp.homeTeam)) ?? (db?.weatherDisplayValue
         ? {
-            displayValue: weatherMap.get(sp.homeTeam)!.displayValue,
-            conditionId: weatherMap.get(sp.homeTeam)!.conditionId,
-            temperatureF: weatherMap.get(sp.homeTeam)!.temperature,
+            displayValue: db.weatherDisplayValue,
+            conditionId: db.weatherConditionId ?? undefined,
+            temperatureF: db.weatherTemperatureF ?? undefined,
           }
-        : db?.weatherDisplayValue
-          ? {
-              displayValue: db.weatherDisplayValue,
-              conditionId: db.weatherConditionId ?? undefined,
-              temperatureF: db.weatherTemperatureF ?? undefined,
-            }
-          : undefined,
-      // situation and period/displayClock are two independently-nullable concerns (frizat-66c) —
-      // situation is honestly null (never fabricated) whenever ESPN's live feed omits it (e.g.
-      // halftime, no active down); period/displayClock are the status-line clock, populated
-      // separately from LiveGame's own top-level fields even when situation itself is null.
-      situation: liveGameMap.get(key)?.situation ?? null,
-      period: liveGameMap.get(key)?.period,
-      displayClock: liveGameMap.get(key)?.displayClock,
-    };
+        : undefined),
+    }, liveGameMap);
   });
 }
 
@@ -169,16 +151,12 @@ function cfbPickToPickView(pick: CfbPickDto, teamToHomeTeam: Map<string, string>
 // Always keyed by the control-table-resolved slate id — never ESPN's own implicit "current"
 // scoreboard, which has its own notion of "current" (e.g. the last-completed slate during any gap
 // in play) that can disagree with CfbSeasonWeekConfigs. Same fix as nflAdapter.ts's loadCurrentGames.
-async function fetchCfbEspnData(slate: CfbSlateDto): Promise<{ espn: EspnScores | null; liveGameMap: Map<string, import('../types/liveGame').LiveGame> }> {
+async function fetchCfbEspnData(slate: CfbSlateDto): Promise<{ espn: EspnScores | null; liveGameMap: Map<string, LiveGame> }> {
   const [espn, liveGames] = await Promise.all([
     getCfbScoresForSlate(slate.id),
     orFallback(getCfbLiveGames, []),
   ]);
-  const liveGameMap = new Map<string, import('../types/liveGame').LiveGame>();
-  for (const live of liveGames) {
-    liveGameMap.set(`${live.homeTeam}-${live.awayTeam}`, live);
-  }
-  return { espn, liveGameMap };
+  return { espn, liveGameMap: liveGamesByMatchup(liveGames) };
 }
 
 async function loadSlate(leagueId: number, _userId: string, slateId: number, slate: CfbSlateDto): Promise<{ games: GameView[]; userPicks: PickView[] }> {
@@ -216,8 +194,7 @@ export function createCfbAdapter(): SportAdapter {
     const games = buildGamesFromEspn(spreads, espn, dbScores, liveGameMap);
     const teamToHomeTeam = buildTeamToHomeTeamMap(spreads);
     const allPicks = allPickDtos.map(p => cfbPickToPickView(p, teamToHomeTeam));
-    const userPicks = allPicks.filter(p => p.userId === userId);
-    return { games, allPicks: revealPicksForStartedGames(allPicks, games, userId), userPicks };
+    return { games, ...splitScoresPicks(allPicks, games, userId) };
   }
 
   return {

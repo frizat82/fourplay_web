@@ -61,11 +61,6 @@ export async function changeUsername(payload: ChangeUsernameRequest) {
   await http.post('/api/auth/change-username', payload);
 }
 
-export async function doesUserExist(email: string) {
-  const { data } = await http.post<boolean>(`/api/auth/does-user-exist/${encodeURIComponent(email)}`);
-  return data;
-}
-
 export async function assignUserRole(userId: string) {
   const { data } = await http.post<string>('/api/auth/assign-user-role', { userId, role: 'Administrator' });
   return data;

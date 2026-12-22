@@ -11,10 +11,6 @@ Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "SolutionFolder", "SolutionF
 		.editorconfig = .editorconfig
 		.gitignore = .gitignore
 		sample_espn_nfl.json = sample_espn_nfl.json
-		sample_odds.json = sample_odds.json
-		scoreboard.json = scoreboard.json
-		scoreboard_2023.json = scoreboard_2023.json
-		sportsline_odds.json = sportsline_odds.json
 		.github\workflows\dotnet.yml = .github\workflows\dotnet.yml
 		.github\workflows\fourplay-prod-deploy.yml = .github\workflows\fourplay-prod-deploy.yml
 	EndProjectSection

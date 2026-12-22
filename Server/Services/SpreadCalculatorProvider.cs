@@ -6,15 +6,13 @@ using Microsoft.Extensions.Caching.Memory;
 namespace FourPlayWebApp.Server.Services;
 
 public class SpreadCalculatorProvider(ILeagueRepository repository, IMemoryCache cache) : ISpreadCalculatorProvider {
-    private const string _spreadsCacheKey = "spreads_{0}_{1}"; // season_week
-
     public async Task<ISpreadCalculator> GetForNflWeekAsync(int leagueId, int season, int week) {
         if (leagueId == 0 || week == 0 || season == 0)
             throw new ArgumentException("League ID, week, and season must be set.");
         // The calculator itself isn't cached — building one is trivial next to the two lookups it
         // needs, and caching it (keyed without season, and never evicted on a settings change) is
         // exactly what let a stale tease outlive a commissioner's edit or leak across seasons.
-        var odds = await CacheIfFound(string.Format(_spreadsCacheKey, season, week), _ => { },
+        var odds = await CacheIfFound(LeagueCacheKeys.NflSpreads(season, week), _ => { },
             async () => { var rows = await repository.GetNflSpreadsAsync(season, week); return rows is { Count: > 0 } ? rows : null; }, []);
 
         // Per (league, season): the mapping is season-specific. LeagueRepository's juice writers evict

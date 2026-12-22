@@ -93,5 +93,4 @@ public class JwtTokenService(IConfiguration config, UserManager<ApplicationUser>
         }
     }
 
-    public TokenValidationParameters GetValidationParameters() => BuildValidationParameters();
 }

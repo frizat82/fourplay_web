@@ -37,12 +37,15 @@ public static class SpreadOddsFetcher {
             result = allResults.Items.First();
         }
 
-        var cleanHomeSpread = result.HomeTeamOdds.Current.PointSpread.American.Replace("+", "");
-        var cleanAwaySpread = result.AwayTeamOdds.Current.PointSpread.American.Replace("+", "");
-
-        if (!double.TryParse(cleanHomeSpread, out var homeSpread)) return null;
-        if (!double.TryParse(cleanAwaySpread, out var awaySpread)) return null;
+        if (ParseSpread(result.HomeTeamOdds.Current.PointSpread.American) is not { } homeSpread) return null;
+        if (ParseSpread(result.AwayTeamOdds.Current.PointSpread.American) is not { } awaySpread) return null;
 
         return new ParsedSpread(homeSpread, awaySpread, result.OverUnder);
     }
+
+    // "PK"/"EVEN" is a pick'em: a real line of 0. Anything else non-numeric (e.g. "OFF") is no line.
+    private static double? ParseSpread(string american) =>
+        american.ToUpperInvariant() is "PK" or "EVEN" ? 0
+        : double.TryParse(american.Replace("+", ""), out var spread) ? spread
+        : null;
 }

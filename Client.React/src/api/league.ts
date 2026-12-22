@@ -1,12 +1,10 @@
 import { http } from './http';
 import type {
-  BatchSpreadCalculationRequest,
-  BatchSpreadCalculationResponse,
   BatchSpreadRequest,
   BatchSpreadResponse,
   NflPickDto,
 } from '../types/picks';
-import type { LeagueUserMappingDto, MemberPickCountDto, NflWeekDto, NflCurrentWeekDto, NflSeasonWeekDto, SpreadLockWeekDto } from '../types/league';
+import type { LeagueUserMappingDto, MemberPickCountDto, NflCurrentWeekDto, NflSeasonWeekDto, SpreadLockWeekDto } from '../types/league';
 import type {
   LeagueInfoDto,
   LeagueJuiceMappingDto,
@@ -48,24 +46,6 @@ export async function addLeagueUserMapping(leagueId: number, userId: string) {
   await http.post('/api/league/league-user-mapping', { leagueId, userId });
 }
 
-export async function addLeagueInfo(info: LeagueInfoDto) {
-  await http.post('/api/league/league-info', info);
-}
-
-export async function leagueExists(leagueName: string, season?: number) {
-  if (season !== undefined) {
-    const { data } = await http.get<boolean>(`/api/league/exists/league/${encodeURIComponent(leagueName)}/${season}`);
-    return data;
-  }
-  const { data } = await http.get<boolean>(`/api/league/exists/league/${encodeURIComponent(leagueName)}`);
-  return data;
-}
-
-export async function getNflWeeks(season: number) {
-  const { data } = await http.get<NflWeekDto[]>(`/api/league/weeks/${season}`);
-  return data ?? [];
-}
-
 export async function getNflCurrentWeek() {
   const { data } = await http.get<NflCurrentWeekDto>('/api/league/current-week');
   return data;
@@ -79,15 +59,6 @@ export async function getNflSeasonWeeks(season: number) {
 export async function getNflSpreadLockSchedule() {
   const { data } = await http.get<SpreadLockWeekDto[]>('/api/league/spread-lock-schedule');
   return data ?? [];
-}
-
-export async function getLeagueByName(leagueName: string) {
-  const { data } = await http.get<LeagueInfoDto | null>(`/api/league/by-name/${encodeURIComponent(leagueName)}`);
-  return data;
-}
-
-export async function addLeagueJuiceMapping(mapping: LeagueJuiceMappingDto) {
-  await http.post('/api/league/league-juice-mapping', mapping);
 }
 
 export async function getLeaguePicks(leagueId: number, season: number, week: number) {
@@ -127,19 +98,6 @@ export async function spreadBatch(
 ) {
   const { data } = await http.post<BatchSpreadResponse>(
     `/api/league/${leagueId}/odds/${season}/${week}`,
-    request
-  );
-  return data;
-}
-
-export async function calculateSpreadBatch(
-  leagueId: number,
-  season: number,
-  week: number,
-  request: BatchSpreadCalculationRequest
-) {
-  const { data } = await http.post<BatchSpreadCalculationResponse>(
-    `/api/league/${leagueId}/odds/${season}/${week}/calculate-batch`,
     request
   );
   return data;

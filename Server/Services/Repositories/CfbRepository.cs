@@ -29,30 +29,13 @@ public class CfbRepository(IDbContextFactory<ApplicationDbContext> dbFactory, IM
         await using var db = await dbFactory.CreateDbContextAsync();
         var spreadList = spreads.ToList();
         var slateIds = spreadList.Select(s => s.CfbSlateId).ToHashSet();
-        await UpsertByKeyAsync(
+        await Upserts.UpsertByKeyAsync(
             db.CfbSpreads, spreadList,
             s => (s.CfbSlateId, s.HomeTeam),
             db.CfbSpreads.Where(s => slateIds.Contains(s.CfbSlateId)),
             (existing, spread) => {
-                existing.AwayTeam         = spread.AwayTeam;
-                // frizat: live incident 2026-09-19 — a manual re-fire of the CFB spread job
-                // silently overwrote already-locked spread lines (including games with real picks
-                // on them) with new ESPN odds, since this used to run unconditionally. The odds
-                // themselves freeze once real (non-zero) values are captured — a locked line
-                // shouldn't move after users have already picked against it. Matches
-                // LeagueRepository.UpsertAsync's identical NFL guard (frizat-tf1) exactly.
-                if (existing.HomeTeamSpread == 0 && existing.AwayTeamSpread == 0 &&
-                    (spread.HomeTeamSpread != 0 || spread.AwayTeamSpread != 0)) {
-                    existing.HomeTeamSpread = spread.HomeTeamSpread;
-                    existing.AwayTeamSpread = spread.AwayTeamSpread;
-                    existing.OverUnder      = spread.OverUnder;
-                }
-                // GameTime keeps refreshing regardless — a late schedule change can push a game's
-                // real kickoff later than whatever was true when the spread first posted, and
-                // GameHelpers.AllGamesStarted depends on this staying accurate.
-                existing.GameTime         = spread.GameTime;
+                Upserts.RefreshSpread(existing, spread);
                 existing.IsLeagueEligible = spread.IsLeagueEligible;
-                // DateCreated intentionally NOT overwritten — preserves when the line was first posted.
             });
         await db.SaveChangesAsync();
     }
@@ -84,7 +67,7 @@ public class CfbRepository(IDbContextFactory<ApplicationDbContext> dbFactory, IM
         // produces rankings for one season per call — no need for a HashSet.
         var season = rankingList[0].Season;
         var weeks = rankingList.Select(r => r.WeekNumber).ToHashSet();
-        await UpsertByKeyAsync(
+        await Upserts.UpsertByKeyAsync(
             db.CfbRankings, rankingList,
             r => (r.Season, r.WeekNumber, r.TeamAbbreviation),
             db.CfbRankings.Where(r => r.Season == season && weeks.Contains(r.WeekNumber)),
@@ -155,7 +138,7 @@ public class CfbRepository(IDbContextFactory<ApplicationDbContext> dbFactory, IM
         await using var db = await dbFactory.CreateDbContextAsync();
         var scoreList = scores.ToList();
         var slateIds = scoreList.Select(s => s.CfbSlateId).ToHashSet();
-        await UpsertByKeyAsync(
+        await Upserts.UpsertByKeyAsync(
             db.CfbScores, scoreList,
             s => (s.CfbSlateId, s.HomeTeam),
             db.CfbScores.Where(s => slateIds.Contains(s.CfbSlateId)),
@@ -168,26 +151,5 @@ public class CfbRepository(IDbContextFactory<ApplicationDbContext> dbFactory, IM
                 existing.WeatherTemperatureF = score.WeatherTemperatureF;
             });
         await db.SaveChangesAsync();
-    }
-
-    // Shared "insert new / update in place" upsert behind UpsertAsync, UpsertCfbScoresAsync, and
-    // AddRankingsAsync — they differ only in entity type, composite key, the pre-filtered
-    // existing-rows query (each caller narrows it to just the rows that could possibly collide),
-    // and which fields carry over on update.
-    private static async Task UpsertByKeyAsync<TEntity, TKey>(
-        DbSet<TEntity> dbSet,
-        List<TEntity> items,
-        Func<TEntity, TKey> keySelector,
-        IQueryable<TEntity> existingRows,
-        Action<TEntity, TEntity> applyUpdate)
-        where TEntity : class
-        where TKey : notnull {
-        var existingMap = await existingRows.ToDictionaryAsync(keySelector);
-        foreach (var item in items) {
-            if (!existingMap.TryGetValue(keySelector(item), out var existing))
-                dbSet.Add(item);
-            else
-                applyUpdate(existing, item);
-        }
     }
 }
