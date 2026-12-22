@@ -25,7 +25,7 @@ internal static class Upserts {
     }
 
     /// <summary>
-    /// Updates a stored spread from a later fetch. The odds freeze once real (non-zero) values are
+    /// Updates a stored spread from a later fetch. The odds freeze once real values are
     /// in — a posted line must not move after people have picked against it (live incident
     /// 2026-09-19). The kickoff keeps refreshing: a flexed or delayed game's real start is what
     /// locks picks and decides whether the whole week has started (frizat-tf1). DateCreated stays:
@@ -34,10 +34,12 @@ internal static class Upserts {
     public static void RefreshSpread(IOddsRow existing, IOddsRow fetched) {
         existing.AwayTeam = fetched.AwayTeam;
         existing.GameTime = fetched.GameTime;
-        if (existing.HomeTeamSpread != 0 || existing.AwayTeamSpread != 0) return;
-        if (fetched.HomeTeamSpread == 0 && fetched.AwayTeamSpread == 0) return;
+        if (HasOdds(existing) || !HasOdds(fetched)) return;
         existing.HomeTeamSpread = fetched.HomeTeamSpread;
         existing.AwayTeamSpread = fetched.AwayTeamSpread;
         existing.OverUnder      = fetched.OverUnder;
+
+        // The Over/Under tells a pick'em (a real line of 0) from a row stored before its odds were up.
+        static bool HasOdds(IOddsRow row) => row.HomeTeamSpread != 0 || row.AwayTeamSpread != 0 || row.OverUnder != 0;
     }
 }

@@ -26,13 +26,19 @@ public abstract class SpreadJobBase<TWeek, TSpread>(
 
     /// <param name="Id">What the sport's repository looks its week up by.</param>
     /// <param name="Week">The week number people see.</param>
-    protected sealed record Period(LeagueType Sport, int Season, int Id, int Week, string Label, DateTime LockUtc);
+    protected sealed record Period(int Season, int Id, int Week, string Label, DateTime LockUtc);
 
     /// <param name="Row">The game's row, its odds not filled in yet.</param>
     /// <param name="Offered">Whether leagues can pick it (CFB keeps every game but offers some).</param>
     protected sealed record Game(int EventId, TSpread Row, bool Offered = true);
 
     private string Name => GetType().Name;
+
+    // One run at a time per sport (a generic's statics are per type): the week's own run and a
+    // missing-odds look are different Quartz jobs, and would insert the same new games.
+    private static readonly SemaphoreSlim Gate = new(1, 1);
+
+    protected abstract LeagueType Sport { get; }
 
     /// <summary>The current week, or null when the season has none.</summary>
     protected abstract Task<Period?> ResolvePeriodAsync();
@@ -49,29 +55,15 @@ public abstract class SpreadJobBase<TWeek, TSpread>(
     /// <returns>What was saved, for the job's message (", 12 rankings"), or "".</returns>
     protected virtual Task<string> SaveExtrasAsync(IReadOnlyCollection<Event> events, TWeek week) => Task.FromResult("");
 
-    public async Task Execute(IJobExecutionContext context) {
-        // This job persists what it reads, so it always reads ESPN fresh (see EspnDayCache).
-        using var freshEspn = EspnDayCache.Fresh();
-        using var espnRequests = EspnDayCache.TrackFailures();
-        await RecordAsync(context, async () => {
-            var period = await ResolvePeriodAsync();
-            if (period is null) return NoPeriod();
+    public Task Execute(IJobExecutionContext context) => RunAsync(context, async espnRequests => {
+        var period = await ResolvePeriodAsync();
+        if (period is null) return new(NoPeriod());
+        if (SpreadLockGuard.ShouldSkip(period.LockUtc, Now.UtcDateTime, context)) return new(NotLockedYet(period));
 
-            if (SpreadLockGuard.ShouldSkip(period.LockUtc, Now.UtcDateTime, context)) return NotLockedYet(period);
+        return await PostWeekAsync(period, await LoadWeekAsync(period), espnRequests);
+    });
 
-            var week = await LoadWeekAsync(period);
-            var gamesMissing = true; // until proven otherwise: a run that fails needs another look most
-            try {
-                var (message, missing) = await PostWeekAsync(period, week, espnRequests);
-                gamesMissing = missing.Count > 0;
-                return message;
-            } finally {
-                if (gamesMissing) await MissingOddsJobs.QueueNextLookAsync(context, period.Sport);
-            }
-        });
-    }
-
-    private async Task<(string Message, List<Game> Missing)> PostWeekAsync(Period period, TWeek week, EspnDayCache.FailureTracker espnRequests) {
+    private async Task<Outcome> PostWeekAsync(Period period, TWeek week, EspnDayCache.FailureTracker espnRequests) {
         var scoreboard = await FetchScoreboardAsync(week)
             ?? throw new InvalidOperationException(
                 $"{Name}: {EspnDayCache.Describe(espnRequests, "ESPN fetch failed entirely")} for {period.Label} (past lock time {period.LockUtc}) — no scoreboard data retrieved");
@@ -92,23 +84,22 @@ public abstract class SpreadJobBase<TWeek, TSpread>(
 
         await NotifyAsync(period);
         var missing = await WithoutSpreadAsync(period, games);
-        return ($"Saved {spreads.Count} spreads{extras} for {period.Label}{StillMissing(missing)}", missing);
+        return new($"Saved {spreads.Count} spreads{extras} for {period.Label}{StillMissing(missing)}", missing.Count > 0);
     }
 
     /// <summary>
     /// Fetches odds for only the games that still have no spread, and leaves every posted line
     /// alone — ESPN often has a few games' odds up later than the rest, and those couldn't be picked
-    /// all week. Queues the next look only while a game is still missing. It reads the shared (cached)
-    /// scoreboard, and ESPN being down or still having no odds isn't a failure: failing would send
-    /// an alert every hour.
+    /// all week. ESPN being down or still having no odds isn't a failure: failing would send an
+    /// alert every hour.
     /// </summary>
-    public Task FillMissingOddsAsync(IJobExecutionContext context) => RecordAsync(context, async () => {
+    public Task FillMissingOddsAsync(IJobExecutionContext context) => RunAsync(context, async _ => {
         var period = await ResolvePeriodAsync();
-        if (period is null) return NoPeriod();
-        if (Now < period.LockUtc) return NotLockedYet(period);
+        if (period is null) return new(NoPeriod());
+        if (Now < period.LockUtc) return new(NotLockedYet(period));
 
         var week = await LoadWeekAsync(period);
-        if (Now > EndUtc(week)) return $"{period.Label} is over";
+        if (Now > EndUtc(week)) return new($"{period.Label} is over");
 
         EspnScores? scoreboard = null;
         try {
@@ -116,20 +107,16 @@ public abstract class SpreadJobBase<TWeek, TSpread>(
         } catch (Exception ex) {
             Log.Warning(ex, "{Job}: ESPN fetch failed while looking for missing odds", Name);
         }
-        if (scoreboard?.Events is null) {
-            await MissingOddsJobs.QueueNextLookAsync(context, period.Sport);
-            return $"Couldn't read ESPN's schedule for {period.Label}; will try again";
-        }
+        if (scoreboard?.Events is null) return new($"Couldn't read ESPN's schedule for {period.Label}; will try again", LookAgain: true);
 
         var missing = await WithoutSpreadAsync(period, ScheduledGames(scoreboard.Events, week));
-        if (missing.Count == 0) return $"Every upcoming game in {period.Label} has a spread";
+        if (missing.Count == 0) return new($"Every upcoming game in {period.Label} has a spread");
 
         var added = await PostOddsAsync(missing);
         // Only ever sends once a week, so this matters just when the scheduled run posted nothing.
         if (added.Count > 0) await NotifyAsync(period);
         var stillMissing = missing.Where(g => !added.Contains(g.Row)).ToList();
-        if (stillMissing.Count > 0) await MissingOddsJobs.QueueNextLookAsync(context, period.Sport);
-        return $"Added {added.Count} late spreads for {period.Label}{StillMissing(stillMissing)}";
+        return new($"Added {added.Count} late spreads for {period.Label}{StillMissing(stillMissing)}", stillMissing.Count > 0);
     });
 
     /// <summary>The pickable games that haven't kicked off and have no spread stored.</summary>
@@ -168,16 +155,33 @@ public abstract class SpreadJobBase<TWeek, TSpread>(
         return names == "" ? "" : $"; still no odds for {names}";
     }
 
-    private Task NotifyAsync(Period p) => spreadsPosted.NotifyAsync(p.Sport, p.Season, p.Week, p.Label, p.LockUtc);
+    private Task NotifyAsync(Period p) => spreadsPosted.NotifyAsync(Sport, p.Season, p.Week, p.Label, p.LockUtc);
 
-    private async Task RecordAsync(IJobExecutionContext context, Func<Task<string>> run) {
+    /// <param name="LookAgain">Whether a game may still be missing its odds.</param>
+    private sealed record Outcome(string Message, bool LookAgain = false);
+
+    /// <summary>
+    /// Runs and records either job. Queues another look for missing odds when the run says one is
+    /// needed, when it failed, or when ESPN couldn't be read for some day of the week: that day's
+    /// games are left out of the scoreboard, so nothing else would notice they're missing.
+    /// </summary>
+    private async Task RunAsync(IJobExecutionContext context, Func<EspnDayCache.FailureTracker, Task<Outcome>> run) {
+        // These jobs persist what they read, so they always read ESPN fresh (see EspnDayCache).
+        using var freshEspn = EspnDayCache.Fresh();
+        using var espnRequests = EspnDayCache.TrackFailures();
         var jobName = context.JobDetail.Key.Name;
+        var lookAgain = true; // until proven otherwise: a run that fails needs another look most
+        await Gate.WaitAsync(context.CancellationToken);
         try {
-            var message = await run();
-            Log.Information("{JobName}: {Message}", jobName, message);
-            await observer.RecordJobSuccessAsync(jobName, message);
+            var outcome = await run(espnRequests);
+            lookAgain = outcome.LookAgain || espnRequests.AnyFailed;
+            Log.Information("{JobName}: {Message}", jobName, outcome.Message);
+            await observer.RecordJobSuccessAsync(jobName, outcome.Message);
         } catch (Exception ex) {
             await observer.RecordAndRethrowAsync(jobName, ex);
+        } finally {
+            Gate.Release();
+            if (lookAgain) await MissingOddsJobs.QueueNextLookAsync(context, Sport);
         }
     }
 }

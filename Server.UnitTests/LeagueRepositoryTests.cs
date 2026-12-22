@@ -34,6 +34,22 @@ public class LeagueRepositoryTests
 
     // SpreadCalculatorProvider keeps a week's spreads for an hour, so a game whose odds came in late
     // (MissingOddsJob) would otherwise stay unpickable for that long after it was saved.
+    // A pick'em is a posted line of 0: like any other, it mustn't move once people can pick it.
+    [Fact]
+    public async Task UpsertAsync_KeepsAPostedPickEm()
+    {
+        var repo = new LeagueRepository(new DbContextFactoryStub(nameof(UpsertAsync_KeepsAPostedPickEm)));
+        NflSpreads Line(double home, double overUnder) => new() {
+            Season = 2026, NflWeek = 3, HomeTeam = "A", AwayTeam = "B", HomeTeamSpread = home, AwayTeamSpread = -home, OverUnder = overUnder,
+        };
+
+        await repo.UpsertAsync([Line(0, 44.5)]);
+        await repo.UpsertAsync([Line(-1.5, 47)]);
+
+        var stored = Assert.Single((await repo.GetNflSpreadsAsync(2026, 3))!);
+        Assert.Equal((0, 44.5), (stored.HomeTeamSpread, stored.OverUnder));
+    }
+
     [Fact]
     public async Task UpsertAsync_DropsTheWeeksCachedSpreads()
     {

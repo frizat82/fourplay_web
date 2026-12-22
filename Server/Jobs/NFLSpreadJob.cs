@@ -21,9 +21,11 @@ public class NflSpreadJob(
     ISpreadsPostedNotificationService spreadsPosted)
     : SpreadJobBase<NflSeasonWeekConfig, NflSpreads>(timeProvider, observer, spreadsPosted) {
 
+    protected override LeagueType Sport => LeagueType.Nfl;
+
     protected override async Task<Period?> ResolvePeriodAsync() {
         var week = await nflCurrentWeekService.GetCurrentWeekAsync();
-        return new Period(LeagueType.Nfl, week.Season, week.WeekId, week.WeekId, week.WeekLabel, week.SpreadLockDatetime);
+        return new Period(week.Season, week.WeekId, week.WeekId, week.WeekLabel, week.SpreadLockDatetime);
     }
 
     protected override async Task<NflSeasonWeekConfig> LoadWeekAsync(Period period) =>

@@ -24,9 +24,11 @@ public class CfbSpreadJob(
     ISpreadsPostedNotificationService spreadsPosted)
     : SpreadJobBase<CfbSeasonWeekConfig, CfbSpreads>(timeProvider, observer, spreadsPosted) {
 
+    protected override LeagueType Sport => LeagueType.Cfb;
+
     protected override async Task<Period?> ResolvePeriodAsync() =>
         await currentSlateService.GetCurrentSlateAsync() is { } slate
-            ? new Period(LeagueType.Cfb, slate.Season, slate.Id, slate.SlateNumber, slate.Label, slate.SpreadLockDatetime)
+            ? new Period(slate.Season, slate.Id, slate.SlateNumber, slate.Label, slate.SpreadLockDatetime)
             : null;
 
     protected override async Task<CfbSeasonWeekConfig> LoadWeekAsync(Period period) =>
