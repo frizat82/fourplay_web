@@ -139,37 +139,6 @@ public class CfbSpreadJobTests
     }
 
     [Fact]
-    public async Task Execute_WhenFetcherReturnsNull_ThrowsAndSavesNoSpreads()
-    {
-        // frizat-4gn: a totally failed ESPN fetch past lock time is a genuine anomaly, not a
-        // quiet no-op — this is the exact silent failure that shipped a real week with zero CFB
-        // spreads and no alert (the fetcher itself now retries range-then-day-by-day before ever
-        // returning null, so reaching this means both mechanisms failed). Throwing lets the
-        // existing JobFailureAlertListener/Discord alert pipeline actually fire.
-        SetCurrentSlate(BuildSlate());
-        _fetcher.FetchForSlateAsync(Arg.Any<CfbSeasonWeekConfig>(), Arg.Any<bool>()).Returns((EspnScores?)null);
-
-        await Assert.ThrowsAsync<InvalidOperationException>(() => BuildJob().Execute(_context));
-
-        await _repo.DidNotReceive().UpsertAsync(Arg.Any<IEnumerable<CfbSpreads>>());
-    }
-
-    // Same as NflSpreadJobTests: when ESPN refused us, the job-failure alert says so.
-    [Fact]
-    public async Task Execute_WhenESPNRefusesUs_TheFailureSaysSo()
-    {
-        SetCurrentSlate(BuildSlate());
-        _fetcher.FetchForSlateAsync(Arg.Any<CfbSeasonWeekConfig>(), Arg.Any<bool>()).Returns(_ => {
-            FourPlayWebApp.Server.Services.EspnDayCache.ReportStatus(System.Net.HttpStatusCode.Forbidden);
-            return Task.FromResult<EspnScores?>(null);
-        });
-
-        var ex = await Assert.ThrowsAsync<InvalidOperationException>(() => BuildJob().Execute(_context));
-
-        Assert.Contains("ESPN refused our requests (HTTP 403)", ex.Message);
-    }
-
-    [Fact]
     public async Task Execute_FetchesSpreadForScheduledGame_SavesSpread()
     {
         var slate = BuildSlate();
@@ -203,19 +172,6 @@ public class CfbSpreadJobTests
         Assert.Equal(7.5,   spread.AwayTeamSpread);
         Assert.Equal(52.5,  spread.OverUnder);
         Assert.Equal(slate.Id, spread.CfbSlateId);
-    }
-
-    [Fact]
-    public async Task Execute_WhenOddsUnavailable_SkipsGameAndThrowsSinceNoSpreadsSaved()
-    {
-        SetCurrentSlate(BuildSlate());
-        _fetcher.FetchForSlateAsync(Arg.Any<CfbSeasonWeekConfig>(), Arg.Any<bool>()).Returns(BuildScoreboard());
-        _oddsService.GetCfbEventsWithOddsAsync(Arg.Any<int>(), 100).Returns((EspnCoreOddsItem?)null);
-        _oddsService.GetCfbEventsWithOddsAsync(Arg.Any<int>()).Returns((EspnCoreOddsApiResponse?)null);
-
-        await Assert.ThrowsAsync<InvalidOperationException>(() => BuildJob().Execute(_context));
-
-        await _repo.DidNotReceive().UpsertAsync(Arg.Any<IEnumerable<CfbSpreads>>());
     }
 
     [Fact]
@@ -359,17 +315,6 @@ public class CfbSpreadJobTests
     // -----------------------------------------------------------------------
 
     [Fact]
-    public async Task Execute_LockTimeInFuture_NoForce_SkipsWithoutFetching()
-    {
-        SetCurrentSlate(BuildSlate(), FutureLockTime);
-
-        await BuildJob().Execute(_context);
-
-        await _fetcher.DidNotReceive().FetchForSlateAsync(Arg.Any<CfbSeasonWeekConfig>(), Arg.Any<bool>());
-        await _repo.DidNotReceive().UpsertAsync(Arg.Any<IEnumerable<CfbSpreads>>());
-    }
-
-    [Fact]
     public async Task Execute_WhenSlateHasNoMatchingConfig_PropagatesException()
     {
         // CfbCurrentSlateService now throws if a slate has no matching CfbSeasonWeekConfig row —
@@ -379,34 +324,6 @@ public class CfbSpreadJobTests
             .Returns(Task.FromException<CfbSlateInfo?>(new InvalidOperationException("no matching config")));
 
         await Assert.ThrowsAsync<InvalidOperationException>(() => BuildJob().Execute(_context));
-    }
-
-    [Fact]
-    public async Task Execute_LockTimeInFuture_Forced_WritesAnyway()
-    {
-        SetCurrentSlate(BuildSlate(), FutureLockTime);
-        var forceMap = new JobDataMap();
-        forceMap.Put("force", true);
-        _context.MergedJobDataMap.Returns(forceMap);
-        _fetcher.FetchForSlateAsync(Arg.Any<CfbSeasonWeekConfig>(), Arg.Any<bool>()).Returns(BuildScoreboard());
-        _oddsService.GetCfbEventsWithOddsAsync(401677183, 100).Returns(BuildOdds());
-
-        await BuildJob().Execute(_context);
-
-        await _repo.Received(1).UpsertAsync(Arg.Is<IEnumerable<CfbSpreads>>(s => s.Count() == 1));
-    }
-
-    [Fact]
-    public async Task Execute_LockTimeInPast_NoForce_WritesNormally()
-    {
-        var slate = BuildSlate();
-        SetCurrentSlate(slate); // defaults to PastLockTime
-        _fetcher.FetchForSlateAsync(Arg.Any<CfbSeasonWeekConfig>(), Arg.Any<bool>()).Returns(BuildScoreboard());
-        _oddsService.GetCfbEventsWithOddsAsync(401677183, 100).Returns(BuildOdds());
-
-        await BuildJob().Execute(_context);
-
-        await _repo.Received(1).UpsertAsync(Arg.Is<IEnumerable<CfbSpreads>>(s => s.Count() == 1));
     }
 
     // -----------------------------------------------------------------------
@@ -426,14 +343,24 @@ public class CfbSpreadJobTests
         await _spreadsPosted.Received(1).NotifyAsync(LeagueType.Cfb, 2025, slate.SlateNumber, "Week 1", PastLockTime);
     }
 
+    // The retry itself is covered in NflSpreadJobTests; CFB's difference is that leagues are only
+    // offered some games, and the rest aren't worth asking ESPN about every hour.
     [Fact]
-    public async Task Execute_WhenNoSpreadsSaved_DoesNotNotify()
+    public async Task FillMissingOdds_AsksOnlyForGamesLeaguesCanPick()
     {
-        SetCurrentSlate(BuildSlate());
-        _fetcher.FetchForSlateAsync(Arg.Any<CfbSeasonWeekConfig>(), Arg.Any<bool>()).Returns(BuildScoreboard(status: TypeName.StatusFinal));
+        var slate = BuildSlate();
+        slate.WeekStartDate = new DateOnly(2026, 6, 1);
+        slate.WeekEndDate = new DateOnly(2026, 6, 7);
+        SetCurrentSlate(slate);
+        var saturday = new DateTimeOffset(2026, 6, 6, 18, 0, 0, TimeSpan.Zero);
+        var scoreboard = BuildScoreboard(eventId: "1", date: saturday, homeRank: 5);
+        scoreboard.Events = [.. scoreboard.Events, .. BuildScoreboard(eventId: "2", homeAbbr: "UAB", awayAbbr: "RICE", date: saturday).Events];
+        _fetcher.FetchForSlateAsync(Arg.Any<CfbSeasonWeekConfig>(), Arg.Any<bool>()).Returns(scoreboard);
+        _oddsService.GetCfbEventsWithOddsAsync(Arg.Any<int>(), Arg.Any<int>()).Returns(BuildOdds());
 
-        await Assert.ThrowsAsync<InvalidOperationException>(() => BuildJob().Execute(_context));
+        await new MissingOddsJob<CfbSpreadJob>(BuildJob()).Execute(_context);
 
-        await _spreadsPosted.DidNotReceiveWithAnyArgs().NotifyAsync(default, default, default, default!, default);
+        await _oddsService.DidNotReceive().GetCfbEventsWithOddsAsync(2, Arg.Any<int>());
+        await _repo.Received(1).UpsertAsync(Arg.Is<List<CfbSpreads>>(l => l.Single().HomeTeam == "ORE" && l.Single().IsLeagueEligible));
     }
 }

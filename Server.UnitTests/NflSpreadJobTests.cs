@@ -645,20 +645,6 @@ public class NflSpreadJobTests
         await _repo.Received(1).UpsertAsync(Arg.Is<List<NflSpreads>>(l => l.Count > 0));
     }
 
-    [Fact]
-    public async Task Execute_LockTimeInPast_NoForce_WritesNormally()
-    {
-        // DefaultWeek's lock time is already in the past — the common/happy-path case
-        _fetcher.FetchForWeekAsync(Arg.Any<NflSeasonWeekConfig>())
-                .Returns(BuildScoreboard());
-        _oddsService.GetEventsWithOddsAsync(401547605, (int)EspnOddsProviders.DraftKings)
-                    .Returns(BuildOddsItem());
-
-        await BuildJob().Execute(_context);
-
-        await _repo.Received(1).UpsertAsync(Arg.Is<List<NflSpreads>>(l => l.Count > 0));
-    }
-
     // -----------------------------------------------------------------------
     // "Spreads are up" push
     // -----------------------------------------------------------------------
@@ -682,5 +668,76 @@ public class NflSpreadJobTests
         await Assert.ThrowsAsync<InvalidOperationException>(() => BuildJob().Execute(_context));
 
         await _spreadsPosted.DidNotReceiveWithAnyArgs().NotifyAsync(default, default, default, default!, default);
+    }
+
+    // -----------------------------------------------------------------------
+    // Hourly retry for games ESPN had no odds for (MissingOddsJob → FillMissingOddsAsync). It's
+    // SpreadJobBase's, so these cover both sports; CfbSpreadJobTests covers only the CFB difference.
+    // -----------------------------------------------------------------------
+
+    // KC-BUF and DAL-NYG, both still to be played in a week whose spreads have posted.
+    private void SetupUpcomingWeek(DateTime lockTime, params NflSpreads[] posted)
+    {
+        _nflCurrentWeekService.GetCurrentWeekAsync().Returns(new NflWeekInfo(5, 2026, false, "Week 5", ScoringFormat.Standard, lockTime, 4));
+        _repo.GetNflSeasonWeekConfigsAsync(2026).Returns(new List<NflSeasonWeekConfig> { BuildConfig(weekId: 5, season: 2026) });
+        _repo.GetNflSpreadsAsync(2026, 5).Returns([.. posted]);
+        var scoreboard = BuildScoreboard(year: 2026, eventId: "1");
+        scoreboard.Events = [.. scoreboard.Events, .. BuildScoreboard(year: 2026, eventId: "2", homeAbbr: "DAL", awayAbbr: "NYG").Events];
+        _fetcher.FetchForWeekAsync(Arg.Any<NflSeasonWeekConfig>()).Returns(scoreboard);
+        _oddsService.GetEventsWithOddsAsync(Arg.Any<int>(), (int)EspnOddsProviders.DraftKings).Returns(BuildOddsItem());
+    }
+
+    private Task FillMissingOdds() => new MissingOddsJob<NflSpreadJob>(BuildJob()).Execute(_context);
+
+    [Fact]
+    public async Task FillMissingOdds_SavesOnlyTheGameWithNoSpread()
+    {
+        SetupUpcomingWeek(PastLockTime, new NflSpreads { HomeTeam = "KC", AwayTeam = "BUF" });
+
+        await FillMissingOdds();
+
+        await _oddsService.DidNotReceive().GetEventsWithOddsAsync(1, Arg.Any<int>());
+        await _repo.Received(1).UpsertAsync(Arg.Is<List<NflSpreads>>(l => l.Single().HomeTeam == "DAL" && l.Single().HomeTeamSpread == -7));
+    }
+
+    [Fact]
+    public async Task FillMissingOdds_BeforeTheWeeksLockTime_DoesNothing()
+    {
+        SetupUpcomingWeek(FutureLockTime);
+
+        await FillMissingOdds();
+
+        await _repo.DidNotReceiveWithAnyArgs().UpsertAsync(default(List<NflSpreads>)!);
+    }
+
+    // Its picks are already locked, so a line now could only change results after the fact.
+    [Fact]
+    public async Task FillMissingOdds_SkipsAGameThatHasKickedOff()
+    {
+        SetupUpcomingWeek(PastLockTime);
+        var scoreboard = BuildScoreboard(year: 2026);
+        scoreboard.Events[0].Competitions[0].Date = FakeNow.AddMinutes(-5); // ESPN still says scheduled
+        _fetcher.FetchForWeekAsync(Arg.Any<NflSeasonWeekConfig>()).Returns(scoreboard);
+
+        await FillMissingOdds();
+
+        await _repo.DidNotReceiveWithAnyArgs().UpsertAsync(default(List<NflSpreads>)!);
+    }
+
+    // Every failed run sends a Discord alert, so an hourly job must not fail over either of these.
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task FillMissingOdds_WhenEspnIsDownOrHasNoOddsYet_DoesNotFail(bool espnDown)
+    {
+        SetupUpcomingWeek(PastLockTime);
+        if (espnDown)
+            _fetcher.FetchForWeekAsync(Arg.Any<NflSeasonWeekConfig>()).ThrowsAsync(new HttpRequestException("ESPN down"));
+        else
+            _oddsService.GetEventsWithOddsAsync(Arg.Any<int>(), (int)EspnOddsProviders.DraftKings).Returns((EspnCoreOddsItem?)null);
+
+        await FillMissingOdds();
+
+        await _repo.DidNotReceiveWithAnyArgs().UpsertAsync(default(List<NflSpreads>)!);
     }
 }

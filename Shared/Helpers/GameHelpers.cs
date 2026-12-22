@@ -112,7 +112,7 @@ public static class GameHelpers {
     // which have no live ESPN status to check. Used by CfbLeaderboardService/LeaderboardService to
     // tell a terminal MissingPicks (every game for the week/slate has already kicked off) apart
     // from a still-open picking window (MissingGameResults) — same GameTime <= now boundary
-    // CfbPicksController.StartedTeams already enforces for locking individual picks.
+    // PickSubmission already enforces for locking individual picks.
     // frizat-8y6: .All() is vacuously true on an empty sequence — a week/slate with literally no
     // games (spreads not released yet) must never read as "already started" (that flips a
     // genuinely not-yet-open picking window into a terminal MissingPicks loss). Require at least
@@ -141,22 +141,6 @@ public static class GameHelpers {
             : null;
     }
 
-    // Shared by LeagueController.AddPicks (NflSpreads) and CfbPicksController.AddPicks
-    // (CfbSpreads) — was two byte-identical private methods, one per controller, differing only
-    // in the spread row's concrete type. Pure control-table timestamp check, no ESPN dependency.
-    public static HashSet<string> StartedTeams<T>(
-        IEnumerable<T> spreads, DateTimeOffset now,
-        Func<T, DateTimeOffset> gameTime, Func<T, string> homeTeam, Func<T, string> awayTeam) =>
-        spreads.Where(s => gameTime(s) <= now).SelectMany(s => new[] { homeTeam(s), awayTeam(s) }).ToHashSet();
-
-    // frizat: shared by LeagueController.AddPicks and CfbPicksController.AddPicks — a pick is only
-    // ever accepted for a team that has an actual spread row in the current week/slate. The Picks
-    // page never shows a game before its spread has been posted, so a submission for a team with
-    // no matching spread at all can only mean bad/forged input, not a legitimate race — reject it,
-    // don't fail open the way the ineligibility/kickoff guards deliberately do for absence-of-data.
-    public static HashSet<string> TeamsWithSpread<T>(
-        IEnumerable<T> spreads, Func<T, string> homeTeam, Func<T, string> awayTeam) =>
-        spreads.SelectMany(s => new[] { homeTeam(s), awayTeam(s) }).ToHashSet();
     public static bool IsGameOver(Competition competition) => competition.Status.Type.Name == TypeName.StatusFinal;
     public static long GetTeamScore(Competitor competitor) => competitor.Score;
     public static string GetTeamAbbr(Competitor competitor) => competitor.Team.Abbreviation;

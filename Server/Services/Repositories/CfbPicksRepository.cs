@@ -63,34 +63,22 @@ public class CfbPicksRepository(IDbContextFactory<ApplicationDbContext> dbFactor
     }
 
     public async Task<bool> TryAddPicksAsync(IEnumerable<CfbPicks> newPicks, string userId, int leagueId, int season, int cfbSlateId, int requiredPicks) {
-        var picksList = newPicks.ToList();
-        if (picksList.Count == 0) return true;
-
         await using var db = await dbFactory.CreateDbContextAsync();
-        return await PickConcurrencyGuard.RunLockedAsync(db, $"cfb:{userId}:{leagueId}:{season}:{cfbSlateId}", async () => {
-            var existingCount = await db.CfbPicks.CountAsync(p =>
-                p.UserId == userId && p.LeagueId == leagueId && p.Season == season && p.CfbSlateId == cfbSlateId);
-            if (existingCount + picksList.Count > requiredPicks) return false;
-
-            db.CfbPicks.AddRange(picksList);
-            await db.SaveChangesAsync();
-            return true;
-        });
+        return await PickConcurrencyGuard.TryAddAsync(db, PickLock(userId, leagueId, season, cfbSlateId),
+            UsersPicks(db, userId, leagueId, season, cfbSlateId), newPicks.ToList(), requiredPicks);
     }
 
     public async Task<bool> TryRemovePickAsync(string userId, int leagueId, int season, int cfbSlateId, string team, PickType pickType) {
         await using var db = await dbFactory.CreateDbContextAsync();
-        return await PickConcurrencyGuard.RunLockedAsync(db, $"cfb:{userId}:{leagueId}:{season}:{cfbSlateId}", async () => {
-            var pick = await db.CfbPicks.FirstOrDefaultAsync(p =>
-                p.UserId == userId && p.LeagueId == leagueId && p.Season == season && p.CfbSlateId == cfbSlateId &&
-                p.Team == team && p.PickType == pickType);
-            if (pick is null) return false;
-
-            db.CfbPicks.Remove(pick);
-            await db.SaveChangesAsync();
-            return true;
-        });
+        return await PickConcurrencyGuard.TryRemoveAsync(db, PickLock(userId, leagueId, season, cfbSlateId),
+            UsersPicks(db, userId, leagueId, season, cfbSlateId).Where(p => p.Team == team && p.PickType == pickType));
     }
+
+    // An add and a remove for the same slate must take the same lock.
+    private static string PickLock(string userId, int leagueId, int season, int cfbSlateId) => $"cfb:{userId}:{leagueId}:{season}:{cfbSlateId}";
+
+    private static IQueryable<CfbPicks> UsersPicks(ApplicationDbContext db, string userId, int leagueId, int season, int cfbSlateId) =>
+        db.CfbPicks.Where(p => p.UserId == userId && p.LeagueId == leagueId && p.Season == season && p.CfbSlateId == cfbSlateId);
 
     public async Task DeletePicksAsync(int leagueId, int cfbSlateId, string userId) {
         await using var db = await dbFactory.CreateDbContextAsync();

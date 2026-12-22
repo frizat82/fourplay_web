@@ -7,6 +7,9 @@ namespace FourPlayWebApp.Server.Services;
 /// one place so the writers that change those settings can evict exactly what the readers cached.
 /// </summary>
 public static class LeagueCacheKeys {
+    /// <summary>A week's posted NFL spreads, for every league (SpreadCalculatorProvider). LeagueRepository evicts it when it saves spreads.</summary>
+    public static string NflSpreads(int season, int week) => $"spreads_{season}_{week}";
+
     /// <summary>A league's juice mapping for one season (SpreadCalculatorProvider).</summary>
     public static string Juice(int leagueId, int season) => $"juice_{leagueId}_{season}";
 

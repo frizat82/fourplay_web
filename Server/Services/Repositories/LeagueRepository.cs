@@ -126,39 +126,17 @@ public class LeagueRepository(IDbContextFactory<ApplicationDbContext> dbContextF
     public async Task UpsertAsync(IEnumerable<NflSpreads> spreads) {
         await using var db = await dbContextFactory.CreateDbContextAsync();
         var spreadList = spreads.ToList();
-
-        // Batch the existing-row lookup into one query (mirrors CfbRepository.UpsertAsync) instead
-        // of a per-spread FirstOrDefaultAsync — avoids an N+1 round-trip on every spread fetch.
         var seasons = spreadList.Select(s => s.Season).ToHashSet();
         var weeks = spreadList.Select(s => s.NflWeek).ToHashSet();
-        var existingMap = await db.NflSpreads
-            .Where(s => seasons.Contains(s.Season) && weeks.Contains(s.NflWeek))
-            .ToDictionaryAsync(s => (s.Season, s.NflWeek, s.HomeTeam));
-
-        foreach (var spread in spreadList) {
-            if (!existingMap.TryGetValue((spread.Season, spread.NflWeek, spread.HomeTeam), out var existing)) {
-                // Doesn't exist -> Insert new record
-                await db.NflSpreads.AddAsync(spread);
-            }
-            else {
-                // The odds themselves freeze once real (non-zero) values are captured — a locked
-                // line shouldn't move after users have already picked against it.
-                if (existing.HomeTeamSpread == 0 && existing.AwayTeamSpread == 0 &&
-                    (spread.HomeTeamSpread != 0 || spread.AwayTeamSpread != 0)) {
-                    spread.Id = existing.Id;
-                    db.Entry(existing).CurrentValues.SetValues(spread);
-                } else {
-                    // GameTime keeps refreshing regardless (frizat-tf1) — an NFL flex schedule or
-                    // weather delay can push a game's real kickoff later than whatever was true when
-                    // the spread first posted, and LeaderboardService's "has every game for this
-                    // week started" check depends on this staying accurate. Matches
-                    // CfbRepository.UpsertAsync, which already refreshes GameTime unconditionally.
-                    existing.GameTime = spread.GameTime;
-                }
-            }
-        }
-
+        await Upserts.UpsertByKeyAsync(
+            db.NflSpreads, spreadList,
+            s => (s.Season, s.NflWeek, s.HomeTeam),
+            db.NflSpreads.Where(s => seasons.Contains(s.Season) && weeks.Contains(s.NflWeek)),
+            Upserts.RefreshSpread);
         await db.SaveChangesAsync();
+        // Or a game whose odds came in late stays hidden until the cached list expires.
+        foreach (var (season, week) in spreadList.Select(s => (s.Season, s.NflWeek)).Distinct())
+            cache?.Remove(LeagueCacheKeys.NflSpreads(season, week));
     }
 
     public async Task<HashSet<(int Season, int Week)>> GetWeeksWithSpreadDataAsync() {
@@ -173,24 +151,16 @@ public class LeagueRepository(IDbContextFactory<ApplicationDbContext> dbContextF
 
     public async Task UpsertNflScoresAsync(List<NflScores> scores) {
         await using var db = await dbContextFactory.CreateDbContextAsync();
-
-        foreach (var score in scores) {
-            var existing = await db.NflScores
-                .FirstOrDefaultAsync(s =>
-                    s.Season == score.Season &&
-                    s.NflWeek == score.NflWeek &&
-                    s.HomeTeam == score.HomeTeam);
-
-            if (existing != null) {
-                // Update fields
+        var seasons = scores.Select(s => s.Season).ToHashSet();
+        var weeks = scores.Select(s => s.NflWeek).ToHashSet();
+        await Upserts.UpsertByKeyAsync(
+            db.NflScores, scores,
+            s => (s.Season, s.NflWeek, s.HomeTeam),
+            db.NflScores.Where(s => seasons.Contains(s.Season) && weeks.Contains(s.NflWeek)),
+            (existing, score) => {
                 score.Id = existing.Id;
                 db.Entry(existing).CurrentValues.SetValues(score);
-            }
-            else {
-                await db.NflScores.AddAsync(score);
-            }
-        }
-
+            });
         await db.SaveChangesAsync();
     }
 
@@ -504,34 +474,22 @@ public class LeagueRepository(IDbContextFactory<ApplicationDbContext> dbContextF
     }
 
     public async Task<bool> TryAddNflPicksAsync(IEnumerable<NflPicks> newPicks, string userId, int leagueId, int season, int week, int requiredPicks) {
-        var picksList = newPicks.ToList();
-        if (picksList.Count == 0) return true;
-
         await using var db = await dbContextFactory.CreateDbContextAsync();
-        return await PickConcurrencyGuard.RunLockedAsync(db, $"nfl:{userId}:{leagueId}:{season}:{week}", async () => {
-            var existingCount = await db.NflPicks.CountAsync(p =>
-                p.UserId == userId && p.LeagueId == leagueId && p.Season == season && p.NflWeek == week);
-            if (existingCount + picksList.Count > requiredPicks) return false;
-
-            await db.NflPicks.AddRangeAsync(picksList);
-            await db.SaveChangesAsync();
-            return true;
-        });
+        return await PickConcurrencyGuard.TryAddAsync(db, NflPickLock(userId, leagueId, season, week),
+            UsersNflPicks(db, userId, leagueId, season, week), newPicks.ToList(), requiredPicks);
     }
 
     public async Task<bool> TryRemoveNflPickAsync(string userId, int leagueId, int season, int week, string team, PickType pickType) {
         await using var db = await dbContextFactory.CreateDbContextAsync();
-        return await PickConcurrencyGuard.RunLockedAsync(db, $"nfl:{userId}:{leagueId}:{season}:{week}", async () => {
-            var pick = await db.NflPicks.FirstOrDefaultAsync(p =>
-                p.UserId == userId && p.LeagueId == leagueId && p.Season == season && p.NflWeek == week &&
-                p.Team == team && p.Pick == pickType);
-            if (pick is null) return false;
-
-            db.NflPicks.Remove(pick);
-            await db.SaveChangesAsync();
-            return true;
-        });
+        return await PickConcurrencyGuard.TryRemoveAsync(db, NflPickLock(userId, leagueId, season, week),
+            UsersNflPicks(db, userId, leagueId, season, week).Where(p => p.Team == team && p.Pick == pickType));
     }
+
+    // An add and a remove for the same week must take the same lock.
+    private static string NflPickLock(string userId, int leagueId, int season, int week) => $"nfl:{userId}:{leagueId}:{season}:{week}";
+
+    private static IQueryable<NflPicks> UsersNflPicks(ApplicationDbContext db, string userId, int leagueId, int season, int week) =>
+        db.NflPicks.Where(p => p.UserId == userId && p.LeagueId == leagueId && p.Season == season && p.NflWeek == week);
 
 // Remove operations
     public async Task RemoveNflScoresAsync(IEnumerable<NflScores> scores) {

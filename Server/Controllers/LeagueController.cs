@@ -37,7 +37,6 @@ public class LeagueController(
     ILogger<LeagueController> logger,
     UserManager<ApplicationUser> userManager,
     ISpreadCalculatorProvider spreadCalculatorProvider,
-    IEspnCacheService espnCacheService,
     IInvitationService invitationService,
     ILeagueInviteLinkService leagueInviteLinkService,
     ILeagueMembershipInviteService membershipInviteService) : ControllerBase {
@@ -386,25 +385,12 @@ public class LeagueController(
             }).ToList();
         });
 
-        // Hide other users' picks for games that haven't kicked off yet.
-        // Mirrors revealPicksForStartedGames on the frontend — same "not STATUS_SCHEDULED" rule.
-        // Admins always see all picks. Fails open if ESPN cache is unavailable.
-        // Deliberately still ESPN-live, unlike AddPicks's kickoff guard below (frizat-3nv, now DB-
-        // only) — this needs the game's real live status (a delayed/moved kickoff can outlive its
-        // own scheduled NflSpreads.GameTime), not just a scheduled timestamp comparison.
+        // Hide other users' picks for games that haven't kicked off yet (PickSubmission.VisibleTo,
+        // the same rule as CFB's GetAllPicks). Admins always see all picks. Filters a copy: the list
+        // itself is the shared cache entry.
         if (!User.IsInRole(AppRoles.Administrator)) {
-            var espnScores = await espnCacheService.GetScoresAsync();
-            if (espnScores?.Events is not null) {
-                var notStartedTeams = espnScores.Events
-                    .SelectMany(e => e.Competitions)
-                    .Where(c => c.Status?.Type?.Name == TypeName.StatusScheduled && c.Date > DateTimeOffset.UtcNow)
-                    .SelectMany(c => c.Competitors.Select(comp => comp.Team?.Abbreviation))
-                    .Where(a => a is not null)
-                    .ToHashSet(StringComparer.OrdinalIgnoreCase)!;
-                allPicks = allPicks!
-                    .Where(p => p.UserId == callerId || !notStartedTeams.Contains(p.Team))
-                    .ToList();
-            }
+            var spreads = await repo.GetNflSpreadsAsync(season, week) ?? [];
+            allPicks = PickSubmission.VisibleTo(callerId!, allPicks!, spreads, DateTimeOffset.UtcNow, p => p.UserId, p => p.Team);
         }
 
         return Ok(allPicks);
@@ -500,45 +486,22 @@ public class LeagueController(
         if (first.Season != currentWeek.Season || first.NflWeek != currentWeek.WeekId)
             return BadRequest("Picks are only accepted for the current week.");
 
-        var picksList = new List<NflPicks>();
-        foreach (var pick in picksDtoList) {
-            var week = weekId.FirstOrDefault(x => x.NflWeek == pick.NflWeek);
-            if (week is null)
-                return BadRequest("Nfl Week Does Not Exist for the given season");
-            picksList.Add(new NflPicks {
-                LeagueId    = pick.LeagueId,
-                UserId      = authenticatedUserId,
-                Team        = pick.Team,
-                Pick        = pick.Pick,
-                NflWeek     = pick.NflWeek,
-                Season      = pick.Season,
-                DateCreated = pick.DateCreated
-            });
-        }
+        if (weekId.All(x => x.NflWeek != first.NflWeek))
+            return BadRequest("Nfl Week Does Not Exist for the given season");
 
-        // Guard: reject picks for any game that has already kicked off. Pure control-table
-        // timestamp check — shares GameHelpers.StartedTeams with CfbPicksController's identical
-        // guard (frizat-3nv). Never trusts live ESPN data as a decision input, and can't fail
-        // open the way the previous ESPN-cache-based version did (a DB read can't be "unavailable").
-        var startedTeams = GameHelpers.StartedTeams(spreads, DateTimeOffset.UtcNow, s => s.GameTime, s => s.HomeTeam, s => s.AwayTeam);
-        // Guard: reject a pick for any team with no spread row at all this week — the Picks page
-        // never shows a game before its spread posts, so this can only be bad/forged input, never
-        // a legitimate race (frizat-z3a follow-up; mirrors CfbPicksController's identical guard).
-        var teamsWithSpread = GameHelpers.TeamsWithSpread(spreads, s => s.HomeTeam, s => s.AwayTeam);
-        foreach (var pick in picksList)
-        {
-            if (startedTeams.Contains(pick.Team))
-                return BadRequest($"Pick rejected: {pick.Team}'s game has already kicked off.");
-            if (!teamsWithSpread.Contains(pick.Team))
-                return BadRequest($"Pick rejected: no spread found for {pick.Team}.");
-        }
-
-        var existingKeys = existingPicks
-            .Select(p => (p.Team, p.NflWeek, p.Season, p.LeagueId))
-            .ToHashSet();
-        var newPicks = picksList
-            .Where(p => !existingKeys.Contains((p.Team, p.NflWeek, p.Season, p.LeagueId)))
-            .ToList();
+        // Kickoff, no-spread and already-picked checks — shared with CfbPicksController.
+        var check = PickSubmission.Check(picksDtoList.Select(p => new PickRow(p.Team, p.Pick)),
+            existingPicks.Select(p => new PickRow(p.Team, p.Pick)), spreads, DateTimeOffset.UtcNow);
+        if (check.Error is not null)
+            return BadRequest(check.Error);
+        var newPicks = check.NewPicks.Select(p => new NflPicks {
+            LeagueId = first.LeagueId,
+            UserId   = authenticatedUserId,
+            Team     = p.Team,
+            Pick     = p.PickType,
+            NflWeek  = first.NflWeek,
+            Season   = first.Season,
+        }).ToList();
         // The current week's control-table row (frizat-d47) — the guard above already pinned
         // first.NflWeek to exactly that week.
         var requiredPicks = currentWeek.RequiredPicks;
@@ -567,9 +530,9 @@ public class LeagueController(
             return Forbid();
 
         var spreads = await repo.GetNflSpreadsAsync(dto.Season, dto.NflWeek) ?? [];
-        var startedTeams = GameHelpers.StartedTeams(spreads, DateTimeOffset.UtcNow, s => s.GameTime, s => s.HomeTeam, s => s.AwayTeam);
-        if (startedTeams.Contains(dto.Team))
-            return BadRequest($"Pick cannot be removed: {dto.Team}'s game has already kicked off.");
+        var removalError = PickSubmission.RemovalError(dto.Team, spreads, DateTimeOffset.UtcNow);
+        if (removalError is not null)
+            return BadRequest(removalError);
 
         await repo.TryRemoveNflPickAsync(authenticatedUserId, dto.LeagueId, dto.Season, dto.NflWeek, dto.Team, dto.Pick);
         memoryCache.Remove($"picks_{dto.LeagueId}_{dto.Season}_{dto.NflWeek}");

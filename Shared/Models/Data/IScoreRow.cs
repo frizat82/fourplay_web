@@ -9,4 +9,5 @@ public interface IScoreRow {
     string AwayTeam { get; }
     int HomeTeamScore { get; }
     int AwayTeamScore { get; }
+    DateTimeOffset GameTime { get; }
 }

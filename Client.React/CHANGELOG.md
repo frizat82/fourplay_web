@@ -4,6 +4,11 @@ Notable changes to IV League, most recent first. For admins — see the version 
 
 Format: `## ` release headings and single-line `- ` bullets only — no bold, links, or multi-line/nested bullets. The admin Changelog page renders this with a small hand-rolled parser (`parseChangelog.ts`), not a full Markdown engine; anything outside this subset renders as literal syntax instead of being formatted. A test guards this file against drifting outside the subset.
 
+## 2026-12-22
+- NFL playoffs: picking both the spread and the Over/Under on the same game's home team now saves both; the second pick used to look saved but was dropped.
+- Spreads: a game ESPN has no odds for when the week's spreads post is now checked again every hour until kickoff, for NFL and CFB, so it can still be picked (Job Manager: NFL Missing Odds and CFB Missing Odds).
+- NFL Scores: other members' picks now appear at each game's scheduled kickoff, the moment picks lock, the same as CFB; they no longer show early when ESPN is down, or disappear from past weeks.
+
 ## 2026-12-20
 - Your Picks: tap a pick to open the Scores page on that game.
 - Home page: a new phone or reinstalled app now shows "Notifications aren't on for this device" with a Turn on button when your alerts still go to another device.

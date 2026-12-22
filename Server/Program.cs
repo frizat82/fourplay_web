@@ -357,6 +357,9 @@ builder.Services.AddScoped<IJob, CfbSpreadSchedulerJob>();
 builder.Services.AddScoped<IJob, CfbRankingCaptureJob>();
 builder.Services.AddScoped<IJob, CfbSpreadJob>();
 builder.Services.AddScoped<IJob, CfbScoresJob>();
+// MissingOddsJob runs these directly, so they're also registered as themselves.
+builder.Services.AddScoped<NflSpreadJob>();
+builder.Services.AddScoped<CfbSpreadJob>();
 builder.Services.AddScoped<IJob, LeagueJuiceSchedulerJob>();
 builder.Services.AddScoped<IJob, LeagueJuiceReminderJob>();
 builder.Services.AddScoped<IJob, LeagueJuiceLockJob>();
@@ -456,6 +459,12 @@ builder.Services.AddQuartz(q => {
             .StartAt(DateBuilder.FutureDate(60, IntervalUnit.Second))
         );
         q.ScheduleCstCronJob<CfbSpreadSchedulerJob>("CFB Spread Scheduler Daily", "Daily catch-up pass for CFB spread-lock triggers", "0 0 6 * * ?");
+
+        // Missing odds — hourly, both sports: a game ESPN had no odds for when its week's spreads
+        // posted would otherwise never get a line, so nobody could pick it. Not named "NFL/CFB
+        // Spreads ...": the Job Manager's "run spreads now" picks jobs by that prefix.
+        q.ScheduleCstCronJob<MissingOddsJob<NflSpreadJob>>("NFL Missing Odds", "Hourly: adds spreads for this week's NFL games that had no odds yet", "0 20 * * * ?");
+        q.ScheduleCstCronJob<MissingOddsJob<CfbSpreadJob>>("CFB Missing Odds", "Hourly: adds spreads for this week's CFB games that had no odds yet", "0 40 * * * ?");
 
         // CFB Scores — Saturday noon, 4pm, 8pm, midnight CST + Sunday 6am/12:30pm/7:40pm + Monday
         // 6am/1am-Tue CST. A CFB slate's own window can span the whole week (its control-table row's

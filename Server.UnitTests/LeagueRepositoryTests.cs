@@ -1,10 +1,12 @@
 using FourPlayWebApp.Server.Models;
 using FourPlayWebApp.Server.Models.Data;
 using FourPlayWebApp.Server.Models.Identity;
+using FourPlayWebApp.Server.Services;
 using FourPlayWebApp.Server.Services.Repositories;
 using FourPlayWebApp.Shared.Models.Data;
 using FourPlayWebApp.Shared.Models.Enum;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Caching.Memory;
 using Xunit;
 
 namespace FourPlayWebApp.Server.UnitTests;
@@ -28,6 +30,20 @@ public class LeagueRepositoryTests
 
         var saved = await factory.CreateDbContext().NflSpreads.SingleAsync(s => s.Season == 2026 && s.NflWeek == 3);
         Assert.Equal(-3.5, saved.HomeTeamSpread);
+    }
+
+    // SpreadCalculatorProvider keeps a week's spreads for an hour, so a game whose odds came in late
+    // (MissingOddsJob) would otherwise stay unpickable for that long after it was saved.
+    [Fact]
+    public async Task UpsertAsync_DropsTheWeeksCachedSpreads()
+    {
+        var cache = new MemoryCache(new MemoryCacheOptions());
+        var repo = new LeagueRepository(new DbContextFactoryStub(nameof(UpsertAsync_DropsTheWeeksCachedSpreads)), cache);
+        cache.Set(LeagueCacheKeys.NflSpreads(2026, 3), new List<NflSpreads>());
+
+        await repo.UpsertAsync([new NflSpreads { Season = 2026, NflWeek = 3, HomeTeam = "A", AwayTeam = "B" }]);
+
+        Assert.False(cache.TryGetValue(LeagueCacheKeys.NflSpreads(2026, 3), out _));
     }
 
     // frizat-tf1: a spread's odds freeze once real (non-zero) values are captured — a locked line

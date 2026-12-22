@@ -11,10 +11,9 @@ import {
   getHomeTeamScore, getAwayTeamScore,
   getTeamRecord,
   isGameOver, isGameStarted, toGameStatus,
-  computeHomeCovers, computeAwayCovers, computeOverWins, computeUnderWins,
 } from '../utils/gameHelpers';
 import type { SportAdapter, GameView, PickView, PickType } from './sportAdapter';
-import { revealPicksForStartedGames, memoizeOnce, memoizeByKey, orFallback, pickCountsToMap } from './sportAdapter';
+import { toGameView, espnWeather, liveGamesByMatchup, splitScoresPicks, memoizeOnce, memoizeByKey, orFallback, pickCountsToMap } from './sportAdapter';
 import { isNotFound } from '../utils/apiError';
 
 function competitionToGameView(
@@ -25,16 +24,7 @@ function competitionToGameView(
 ): GameView {
   const homeAbbr = getHomeTeamAbbr(competition);
   const awayAbbr = getAwayTeamAbbr(competition);
-  const key = `${homeAbbr}-${awayAbbr}`;
-  const live = liveGameMap?.get(key);
-  const homeScore = getHomeTeamScore(competition);
-  const awayScore = getAwayTeamScore(competition);
-  const homeSpreadVal = spreadCache[homeAbbr]?.spread ?? null;
-  const awaySpreadVal = spreadCache[awayAbbr]?.spread ?? null;
-  const overThresholdVal = spreadCache[homeAbbr]?.over ?? null;
-  const underThresholdVal = spreadCache[homeAbbr]?.under ?? null;
-  const status = toGameStatus(competition);
-  return {
+  return toGameView({
     // frizat-z3a: never ESPN's own competition.id — a team plays at most one game per week, so
     // the team-abbreviation pair is already a complete, stable key, matching CfbAdapter's
     // GameView.id (homeTeam) and the backend's own natural-key migration off EspnEventId. ESPN's
@@ -42,35 +32,19 @@ function competitionToGameView(
     id: `${homeAbbr}vs${awayAbbr}`,
     homeTeam: homeAbbr,
     awayTeam: awayAbbr,
-    homeSpread: homeSpreadVal,
-    awaySpread: awaySpreadVal,
-    overThreshold: overThresholdVal,
-    underThreshold: underThresholdVal,
-    homeScore,
-    awayScore,
-    gameStatus: status,
+    homeSpread: spreadCache[homeAbbr]?.spread ?? null,
+    awaySpread: spreadCache[awayAbbr]?.spread ?? null,
+    overThreshold: spreadCache[homeAbbr]?.over ?? null,
+    underThreshold: spreadCache[homeAbbr]?.under ?? null,
+    homeScore: getHomeTeamScore(competition),
+    awayScore: getAwayTeamScore(competition),
+    gameStatus: toGameStatus(competition),
     gameTime: competition.date,
-    homeCovers: computeHomeCovers(status, homeSpreadVal, homeScore, awayScore),
-    awayCovers: computeAwayCovers(status, awaySpreadVal, homeScore, awayScore),
-    overWins: computeOverWins(status, overThresholdVal, homeScore, awayScore),
-    underWins: computeUnderWins(status, underThresholdVal, homeScore, awayScore),
-    weather: event.weather ? {
-      displayValue: event.weather.displayValue,
-      conditionId: event.weather.conditionId,
-      temperatureF: event.weather.temperature,
-    } : undefined,
+    weather: espnWeather(event.weather),
     homeRecord: getTeamRecord(getHomeTeam(competition)),
     awayRecord: getTeamRecord(getAwayTeam(competition)),
-    // situation and period/displayClock are two independently-nullable concerns (frizat-66c) —
-    // situation is ball/down-distance detail for FieldPosition, genuinely null whenever ESPN's
-    // live feed omits it (between snaps, right after a play); period/displayClock are the
-    // status-line clock, sourced from LiveGame's own top-level fields and populated separately
-    // even when situation itself is null (e.g. halftime, where there's no active down at all).
-    situation: live?.situation ?? null,
-    period: live?.period,
-    displayClock: live?.displayClock,
     spreadPostedAt: spreadCache[homeAbbr]?.dateCreated ?? spreadCache[awayAbbr]?.dateCreated ?? null,
-  };
+  }, liveGameMap);
 }
 
 function nflPickToPickView(pick: NflPickDto, games: GameView[]): PickView | null {
@@ -120,24 +94,6 @@ async function buildSpreadCache(
   }
   const resp = await spreadBatch(leagueId, season, nflWeek, { requests: teams.map(t => ({ team: t })) });
   return resp.responses ?? {};
-}
-
-// frizat-66c: returns the raw LiveGame per matchup (not a pre-merged/derived situation) so
-// competitionToGameView can read situation and period/displayClock as the two independently-
-// nullable concerns they actually are — never fabricating one from the presence of the other.
-// liveGames is fetched by the caller alongside the scoreboard (it doesn't depend on it), with a
-// failure treated as "none live" (orFallback) — same as cfbAdapter's live games.
-function buildLiveGameMap(events: Event[], liveGames: LiveGame[]): Map<string, LiveGame> {
-  const map = new Map<string, LiveGame>();
-  for (const event of events) {
-    for (const comp of event.competitions) {
-      const home = getHomeTeamAbbr(comp);
-      const away = getAwayTeamAbbr(comp);
-      const live = liveGames.find(g => g.homeTeam === home && g.awayTeam === away);
-      if (live) map.set(`${home}-${away}`, live);
-    }
-  }
-  return map;
 }
 
 // A past week's scoreboard with the requests that ride alongside it (picks, odds, the season's
@@ -272,12 +228,12 @@ export function createNflAdapter(): SportAdapter {
         orFallback(getLiveGames, []),
       ]);
       const events = data?.events ?? [];
-      const { games, picks } = await toGamesAndPicks(events, leagueId, season, week, odds, pickDtos, buildLiveGameMap(events, liveGames));
+      const { games, picks } = await toGamesAndPicks(events, leagueId, season, week, odds, pickDtos, liveGamesByMatchup(liveGames));
       // Use typed helpers on raw competitions — not string comparison on already-mapped GameView
       const hasActiveGames = events.some(ev => ev.competitions.some(c => isGameStarted(c) && !isGameOver(c)));
       return {
         ...weekMeta(season, week, current, odds), games, hasActiveGames,
-        allPicks: revealPicksForStartedGames(picks, games, userId), userPicks: picks.filter(p => p.userId === userId),
+        ...splitScoresPicks(picks, games, userId),
       };
     },
 
@@ -286,7 +242,7 @@ export function createNflAdapter(): SportAdapter {
         getLeaguePicks(leagueId, season, week), fetchWeekOdds(leagueId, season, week), getSeasonWeeks(season));
       if (!past) return null;
       const { games, picks } = await toGamesAndPicks(past.events, leagueId, season, week, past.odds, past.pickDtos);
-      return { ...weekMeta(season, week, past.row, past.odds), games, hasActiveGames: false, allPicks: picks, userPicks: picks.filter(p => p.userId === userId) };
+      return { ...weekMeta(season, week, past.row, past.odds), games, hasActiveGames: false, ...splitScoresPicks(picks, games, userId) };
     },
 
     // ─── Commissioner missing-picks (frizat-8ni) ───────────────────────────────
