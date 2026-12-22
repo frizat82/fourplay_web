@@ -361,9 +361,11 @@ public class JobManagerControllerTests
     [InlineData(typeof(NflScoresJob), "NFL")]
     [InlineData(typeof(NflSpreadJob), "NFL")]
     [InlineData(typeof(NflSpreadSchedulerJob), "NFL")]
+    [InlineData(typeof(MissingOddsJob<NflSpreadJob>), "NFL")]
     [InlineData(typeof(CfbScoresJob), "CFB")]
     [InlineData(typeof(CfbSpreadJob), "CFB")]
     [InlineData(typeof(CfbSpreadSchedulerJob), "CFB")]
+    [InlineData(typeof(MissingOddsJob<CfbSpreadJob>), "CFB")]
     [InlineData(typeof(CfbRankingCaptureJob), "CFB")]
     public async Task GetAllJobsStatusAsync_SportWideJob_ShowsItsSport_WithoutLoadingLeagues(Type jobType, string expected)
     {

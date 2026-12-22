@@ -76,7 +76,6 @@ public interface ILeagueRepository : ISpreadRepository<NflSpreads> {
     Task<bool> TryRecordSpreadsPostedNotificationAsync(LeagueType sport, int season, int week);
     Task AddNflScoresAsync(IEnumerable<NflScores> scores);
     Task AddNflSpreadsAsync(IEnumerable<NflSpreads> spreads);
-    Task AddNflPicksAsync(IEnumerable<NflPicks> picks);
 
     // Atomically checks the (user, league, season, week) pick count against requiredPicks and
     // inserts newPicks only if it still fits, all under one advisory-lock-held transaction —

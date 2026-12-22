@@ -20,4 +20,30 @@ public static class PickConcurrencyGuard {
         await transaction.CommitAsync();
         return result;
     }
+
+    /// <summary>
+    /// Saves <paramref name="newPicks"/> unless that would take the user past
+    /// <paramref name="requiredPicks"/>. False = over the cap, nothing written.
+    /// </summary>
+    /// <param name="usersPicks">The user's picks in this league and week/slate.</param>
+    public static async Task<bool> TryAddAsync<TPick>(DbContext db, string lockKey, IQueryable<TPick> usersPicks,
+        IReadOnlyCollection<TPick> newPicks, int requiredPicks) where TPick : class {
+        if (newPicks.Count == 0) return true;
+        return await RunLockedAsync(db, lockKey, async () => {
+            if (await usersPicks.CountAsync() + newPicks.Count > requiredPicks) return false;
+            db.Set<TPick>().AddRange(newPicks);
+            await db.SaveChangesAsync();
+            return true;
+        });
+    }
+
+    /// <summary>Removes the matching pick. False = there was none.</summary>
+    public static Task<bool> TryRemoveAsync<TPick>(DbContext db, string lockKey, IQueryable<TPick> match) where TPick : class =>
+        RunLockedAsync(db, lockKey, async () => {
+            var pick = await match.FirstOrDefaultAsync();
+            if (pick is null) return false;
+            db.Set<TPick>().Remove(pick);
+            await db.SaveChangesAsync();
+            return true;
+        });
 }

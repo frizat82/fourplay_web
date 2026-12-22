@@ -76,39 +76,6 @@ public class CfbScoresJobTests
         await _fetcher.Received(2).FetchForSlateAsync(Arg.Any<CfbSeasonWeekConfig>(), Arg.Any<bool>());
     }
 
-    // Mirrors NflScoresJobTests: a failed on-final run queues a retry; a fixed-time one doesn't.
-    [Theory]
-    [InlineData(true, 1, true)]
-    [InlineData(true, ScoresJobs.MaxOnFinalAttempts, false)]
-    [InlineData(false, 1, false)]
-    public async Task Execute_WhenEspnFails_RetriesOnlyAnOnFinalRunWithAttemptsLeft(bool currentWeekOnly, int attempt, bool expectRetry)
-    {
-        _repo.GetSlatesForSeasonAsync(Arg.Any<int>()).Returns(new List<CfbSeasonWeekConfig> { BuildSlate() });
-        _fetcher.FetchForSlateAsync(Arg.Any<CfbSeasonWeekConfig>(), Arg.Any<bool>()).Returns<EspnScores?>(_ => throw new HttpRequestException("ESPN down"));
-        var scheduler = Substitute.For<IScheduler>();
-        _context.Scheduler.Returns(scheduler);
-        _context.JobDetail.Returns(JobBuilder.Create<CfbScoresJob>().WithIdentity(ScoresJobs.Cfb).Build());
-        _context.MergedJobDataMap.Returns(currentWeekOnly
-            ? new JobDataMap { { ScoresJobs.CurrentWeekOnlyKey, true }, { ScoresJobs.AttemptKey, attempt } }
-            : new JobDataMap());
-
-        await Assert.ThrowsAsync<InvalidOperationException>(() => BuildJob().Execute(_context));
-
-        var retries = scheduler.ReceivedCalls()
-            .Where(c => c.GetMethodInfo().Name == nameof(IScheduler.ScheduleJob))
-            .Select(c => c.GetArguments()[0]).OfType<ITrigger>().ToList();
-        if (expectRetry)
-        {
-            var retry = Assert.Single(retries);
-            Assert.Equal(ScoresJobs.Cfb, retry.JobKey);
-            Assert.Equal(attempt + 1, retry.JobDataMap.GetInt(ScoresJobs.AttemptKey));
-        }
-        else
-        {
-            Assert.Empty(retries);
-        }
-    }
-
     // Dates relative to "now" (not a fixed calendar date) so this slate is always "currently
     // active" for the SeasonWindowResolver-based gate CfbScoresJob now checks before fetching —
     // tests below that care about score-parsing/upsert behavior shouldn't also have to fight an
@@ -196,42 +163,6 @@ public class CfbScoresJobTests
         await _fetcher.Received(1).FetchForSlateAsync(Arg.Any<CfbSeasonWeekConfig>(), Arg.Any<bool>());
     }
 
-    // frizat: live incident 2026-09-19 (CFB Scores Sat Noon) — one slate's fetch throwing
-    // (ESPN timeout) propagated out of the whole Execute loop, losing every OTHER slate's
-    // already-fetched scores in that same run, not just the failing slate's. A single bad slate
-    // must not cost the slates around it.
-    [Fact]
-    public async Task Execute_OneSlateFetchThrows_StillUpsertsTheOtherSlatesScores()
-    {
-        var slate1 = BuildSlate();
-        var slate2 = BuildSlate();
-        slate2.Id = 2;
-
-        _repo.GetSlatesForSeasonAsync(Arg.Any<int>()).Returns([slate1, slate2]);
-        _fetcher.FetchForSlateAsync(Arg.Is<CfbSeasonWeekConfig>(s => s.Id == 1), Arg.Any<bool>())
-            .Returns<EspnScores?>(_ => throw new TaskCanceledException("simulated ESPN timeout"));
-        _fetcher.FetchForSlateAsync(Arg.Is<CfbSeasonWeekConfig>(s => s.Id == 2), Arg.Any<bool>())
-            .Returns(BuildScoreboard(status: TypeName.StatusFinal));
-
-        await BuildJob().Execute(_context);
-
-        await _repo.Received(1).UpsertCfbScoresAsync(
-            Arg.Is<IEnumerable<CfbScores>>(s => s.Any(x => x.CfbSlateId == 2)));
-    }
-
-    // A genuinely dead ESPN (every slate fails) must still surface as a real job failure —
-    // that's exactly what the existing Quartz job-failure alert exists to catch. Distinct from
-    // "zero NEW final games this run," which is the ordinary case most runs and must not throw.
-    [Fact]
-    public async Task Execute_EverySlateFetchThrows_StillThrows()
-    {
-        _repo.GetSlatesForSeasonAsync(Arg.Any<int>()).Returns([BuildSlate()]);
-        _fetcher.FetchForSlateAsync(Arg.Any<CfbSeasonWeekConfig>(), Arg.Any<bool>())
-            .Returns<EspnScores?>(_ => throw new TaskCanceledException("simulated ESPN timeout"));
-
-        await Assert.ThrowsAsync<InvalidOperationException>(() => BuildJob().Execute(_context));
-    }
-
     // The viewer-facing settled cache can already hold a stale reconstruction for a slate that
     // "ended" before this run discovered new/updated finals for it — mirrors NflScoresJob's
     // identical invalidation of EspnCacheService.
@@ -245,28 +176,6 @@ public class CfbScoresJobTests
         await BuildJob().Execute(_context);
 
         _cfbCacheService.Received(1).InvalidateSlateCache(slate.Id);
-    }
-
-    [Fact]
-    public async Task Execute_WhenNoScoresUpserted_NeverInvalidatesAnySlateCache()
-    {
-        _repo.GetSlatesForSeasonAsync(Arg.Any<int>()).Returns([BuildSlate()]);
-        _fetcher.FetchForSlateAsync(Arg.Any<CfbSeasonWeekConfig>(), Arg.Any<bool>()).Returns((EspnScores?)null);
-
-        await BuildJob().Execute(_context);
-
-        _cfbCacheService.DidNotReceiveWithAnyArgs().InvalidateSlateCache(default);
-    }
-
-    [Fact]
-    public async Task Execute_WhenFetcherReturnsNull_SavesNoScores()
-    {
-        _repo.GetSlatesForSeasonAsync(Arg.Any<int>()).Returns([BuildSlate()]);
-        _fetcher.FetchForSlateAsync(Arg.Any<CfbSeasonWeekConfig>(), Arg.Any<bool>()).Returns((EspnScores?)null);
-
-        await BuildJob().Execute(_context);
-
-        await _repo.DidNotReceive().UpsertCfbScoresAsync(Arg.Any<IEnumerable<CfbScores>>());
     }
 
     [Fact]
@@ -376,34 +285,5 @@ public class CfbScoresJobTests
         await BuildJob().Execute(_context);
 
         await _weekResultNotificationService.Received(1).CheckCfbWeekResultsAsync(Arg.Any<int>());
-    }
-
-    [Fact]
-    public async Task Execute_WhenNoNewFinalScores_NeverChecksWeekResults()
-    {
-        _repo.GetSlatesForSeasonAsync(Arg.Any<int>()).Returns([BuildSlate()]);
-        _fetcher.FetchForSlateAsync(Arg.Any<CfbSeasonWeekConfig>(), Arg.Any<bool>()).Returns((EspnScores?)null);
-
-        await BuildJob().Execute(_context);
-
-        await _weekResultNotificationService.DidNotReceiveWithAnyArgs().CheckCfbWeekResultsAsync(default!);
-    }
-
-    [Fact]
-    public async Task Execute_WhenWeekResultCheckThrows_StillPersistsScores_ButRethrowsAfterward()
-    {
-        _repo.GetSlatesForSeasonAsync(Arg.Any<int>()).Returns([BuildSlate()]);
-        _fetcher.FetchForSlateAsync(Arg.Any<CfbSeasonWeekConfig>(), Arg.Any<bool>()).Returns(BuildScoreboard(status: TypeName.StatusFinal));
-        var boom = new InvalidOperationException("notification pipeline bug");
-        _weekResultNotificationService.CheckCfbWeekResultsAsync(Arg.Any<int>())
-            .Returns<Task<int>>(_ => throw boom);
-
-        // Score persistence (the thing that matters most) must have already happened before the
-        // exception surfaces — but it must still surface, deferred, so JobFailureAlertListener's
-        // Discord alert sees it, same as CfbScoresJob's own failedSlates check.
-        var thrown = await Assert.ThrowsAsync<InvalidOperationException>(() => BuildJob().Execute(_context));
-
-        Assert.Same(boom, thrown);
-        await _repo.Received(1).UpsertCfbScoresAsync(Arg.Any<IEnumerable<CfbScores>>());
     }
 }

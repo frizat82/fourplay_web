@@ -639,7 +639,7 @@ public class LeaderboardServiceTests {
     }
 
     // frizat-tf1: a user can submit picks for any individual game right up until that game's own
-    // kickoff (CfbPicksController.StartedTeams uses the identical GameTime <= now check) — so an
+    // kickoff (PickSubmission uses the identical GameTime <= now check) — so an
     // incomplete pick set must not be treated as a terminal loss while any of that slate's games
     // hasn't started yet. Reported by a real user: shown as having lost a week before it was over.
     [Fact]

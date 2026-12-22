@@ -36,10 +36,10 @@ public class PickCountsEndpointTests
         return repo;
     }
 
-    private static LeagueController Controller(ILeagueRepository repo, ClaimsPrincipal principal, IEspnCacheService? espn = null)
+    private static LeagueController Controller(ILeagueRepository repo, ClaimsPrincipal principal)
     {
         var userManager = UserManagerStub.Create();
-        var controller = LeagueControllerFactory.Build(repo, userManager, espnCacheService: espn);
+        var controller = LeagueControllerFactory.Build(repo, userManager);
         controller.ControllerContext = new ControllerContext { HttpContext = new DefaultHttpContext { User = principal } };
         return controller;
     }
@@ -52,15 +52,12 @@ public class PickCountsEndpointTests
     {
         // Dhoward's real case: 4 submitted picks, one of them on tonight's not-yet-started game.
         var repo = Repo(MemberId, MemberId, MemberId, MemberId, OtherMemberId);
-        var espn = Substitute.For<IEspnCacheService>();
 
-        var counts = Counts(await Controller(repo, TestPrincipalFactory.Build(OwnerId), espn).GetPickCounts(LeagueId, Season, Week));
+        var counts = Counts(await Controller(repo, TestPrincipalFactory.Build(OwnerId)).GetPickCounts(LeagueId, Season, Week));
 
         Assert.Equal(4, counts.Single(c => c.UserId == MemberId).PickCount);
         Assert.Equal(1, counts.Single(c => c.UserId == OtherMemberId).PickCount);
-        // Counting never depends on live game status...
-        await espn.DidNotReceive().GetScoresAsync();
-        // ...and never loads a pick row (so never a team): only user ids are read.
+        // Never loads a pick row (so never a team): only user ids are read.
         await repo.DidNotReceive().GetNflPicksAsync(Arg.Any<int>(), Arg.Any<int>(), Arg.Any<int>());
     }
 

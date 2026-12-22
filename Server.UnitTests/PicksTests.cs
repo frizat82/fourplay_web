@@ -36,18 +36,15 @@ public class PicksTests
 
     /// <summary>
     /// Builds a LeagueController with mocked dependencies.
-    /// <paramref name="espnCacheService"/> is injected to supply per-game kickoff times.
     /// </summary>
     private static LeagueController BuildController(
         ILeagueRepository repo,
-        IEspnCacheService espnCacheService,
         ClaimsPrincipal? principal = null,
         IMemoryCache? cache = null)
     {
         var controller = LeagueControllerFactory.Build(
             repo,
             userManager: BuildUserManager(),
-            espnCacheService: espnCacheService,
             memoryCache: cache);
 
         var httpContext = new DefaultHttpContext();
@@ -70,43 +67,6 @@ public class PicksTests
     /// </summary>
     private static List<NflSpreads> MakeSpreads(DateTimeOffset bufMiaKickoff) =>
         [ new NflSpreads { Season = Season, NflWeek = Week, HomeTeam = "BUF", AwayTeam = "MIA", GameTime = bufMiaKickoff } ];
-
-    /// <summary>
-    /// Builds a minimal ESPN scores payload with two games:
-    /// BUF vs MIA (at <paramref name="bufMiaKickoff"/>) and DAL vs NYG (in the future).
-    /// Only used by GetLeaguePicks tests below — AddPicks no longer reads ESPN at all.
-    /// </summary>
-    private static EspnScores BuildScores(DateTimeOffset bufMiaKickoff)
-    {
-        return new EspnScores
-        {
-            Events =
-            [
-                new Event
-                {
-                    Id = "evt1",
-                    Season = new Season { Year = Season, Type = 2 },
-                    Week = new Week { Number = Week },
-                    Date = bufMiaKickoff,
-                    Competitions =
-                    [
-                        new Competition
-                        {
-                            Id = "c1",
-                            Date = bufMiaKickoff,
-                            Competitors =
-                            [
-                                new Competitor { Team = new EspnTeam { Abbreviation = "BUF" }, HomeAway = HomeAway.Home },
-                                new Competitor { Team = new EspnTeam { Abbreviation = "MIA" }, HomeAway = HomeAway.Away }
-                            ],
-                            Status = new EspnStatus { Type = new StatusType { Name = TypeName.StatusScheduled, Description = Description.Scheduled, Completed = false } },
-                            Odds = []
-                        }
-                    ]
-                }
-            ]
-        };
-    }
 
     private static NflPickDto MakePick(string team) => new()
     {
@@ -145,13 +105,10 @@ public class PicksTests
         // Arrange — kickoff was 2 hours ago
         var pastKickoff = DateTimeOffset.UtcNow.AddHours(-2);
 
-        var repo = Substitute.For<ILeagueRepository>();
-        repo.GetNflWeeksAsync(Season).Returns([MakeNflWeek()]);
-        repo.UserExistsInLeagueAsync(UserId, LeagueId).Returns(true);
-        repo.GetUserNflPicksAsync(UserId, LeagueId, Season, Week).Returns([]);
+        var repo = BuildAddPicksRepo();
         repo.GetNflSpreadsAsync(Season, Week).Returns(MakeSpreads(pastKickoff));
 
-        var controller = BuildController(repo, Substitute.For<IEspnCacheService>(), BuildPrincipal(UserId));
+        var controller = BuildController(repo, BuildPrincipal(UserId));
         var picks = new[] { MakePick("BUF") };
 
         // Act
@@ -166,16 +123,9 @@ public class PicksTests
     public async Task AddPicks_WhenGameKickoffIsInFuture_ReturnsOk()
     {
         // Arrange — kickoff is 2 hours from now
-        var futureKickoff = DateTimeOffset.UtcNow.AddHours(2);
+        var repo = BuildAddPicksRepo();
 
-        var repo = Substitute.For<ILeagueRepository>();
-        repo.GetNflWeeksAsync(Season).Returns([MakeNflWeek()]);
-        repo.UserExistsInLeagueAsync(UserId, LeagueId).Returns(true);
-        repo.GetUserNflPicksAsync(UserId, LeagueId, Season, Week).Returns([]);
-        repo.TryAddNflPicksAsync(Arg.Any<IEnumerable<NflPicks>>(), Arg.Any<string>(), Arg.Any<int>(), Arg.Any<int>(), Arg.Any<int>(), Arg.Any<int>()).Returns(true);
-        repo.GetNflSpreadsAsync(Season, Week).Returns(MakeSpreads(futureKickoff));
-
-        var controller = BuildController(repo, Substitute.For<IEspnCacheService>(), BuildPrincipal(UserId));
+        var controller = BuildController(repo, BuildPrincipal(UserId));
         var picks = new[] { MakePick("BUF") };
 
         // Act
@@ -184,6 +134,49 @@ public class PicksTests
         // Assert — pick accepted, returns 1
         var ok = Assert.IsType<OkObjectResult>(result.Result);
         Assert.Equal(1, ok.Value);
+    }
+
+    // One pick per tap, and Over/Under is always sent under the home team — so the second bet on a
+    // game has the same Team as the first. Matching on Team alone answered 200 and saved nothing.
+    [Theory]
+    [InlineData(PickType.Spread, PickType.Over)]
+    [InlineData(PickType.Over, PickType.Under)]
+    [InlineData(PickType.Over, PickType.Spread)]
+    public async Task AddPicks_ASecondBetTypeOnTheSameTeam_IsSaved(PickType alreadyPicked, PickType added)
+    {
+        var repo = BuildAddPicksRepo(new NflPicks { Team = "BUF", Pick = alreadyPicked, UserId = UserId, LeagueId = LeagueId, Season = Season, NflWeek = Week });
+        var controller = BuildController(repo, BuildPrincipal(UserId));
+        var pick = MakePick("BUF");
+        pick.Pick = added;
+
+        var result = await controller.AddPicks([pick], BuildCurrentWeekService());
+
+        Assert.Equal(1, Assert.IsType<OkObjectResult>(result.Result).Value);
+        await repo.Received(1).TryAddNflPicksAsync(
+            Arg.Is<IEnumerable<NflPicks>>(p => p.Single().Team == "BUF" && p.Single().Pick == added),
+            UserId, LeagueId, Season, Week, 4);
+    }
+
+    [Fact]
+    public async Task AddPicks_TheSamePickTwiceInOneRequest_IsSavedOnce()
+    {
+        var repo = BuildAddPicksRepo();
+        var controller = BuildController(repo, BuildPrincipal(UserId));
+
+        var result = await controller.AddPicks([MakePick("BUF"), MakePick("BUF")], BuildCurrentWeekService());
+
+        Assert.Equal(1, Assert.IsType<OkObjectResult>(result.Result).Value);
+    }
+
+    private static ILeagueRepository BuildAddPicksRepo(params NflPicks[] existing)
+    {
+        var repo = Substitute.For<ILeagueRepository>();
+        repo.GetNflWeeksAsync(Season).Returns([MakeNflWeek()]);
+        repo.UserExistsInLeagueAsync(UserId, LeagueId).Returns(true);
+        repo.GetNflSpreadsAsync(Season, Week).Returns(MakeSpreads(DateTimeOffset.UtcNow.AddHours(2)));
+        repo.GetUserNflPicksAsync(UserId, LeagueId, Season, Week).Returns([.. existing]);
+        repo.TryAddNflPicksAsync(Arg.Any<IEnumerable<NflPicks>>(), Arg.Any<string>(), Arg.Any<int>(), Arg.Any<int>(), Arg.Any<int>(), Arg.Any<int>()).Returns(true);
+        return repo;
     }
 
     [Fact]
@@ -209,7 +202,7 @@ public class PicksTests
         // An UNRELATED week/season having an already-kicked-off BUF game must never be consulted.
         repo.GetNflSpreadsAsync(Season, Week).Returns(MakeSpreads(DateTimeOffset.UtcNow.AddHours(-2)));
 
-        var controller = BuildController(repo, Substitute.For<IEspnCacheService>(), BuildPrincipal(UserId));
+        var controller = BuildController(repo, BuildPrincipal(UserId));
         var picks = new[] { new NflPickDto {
             LeagueId = LeagueId, UserId = UserId, Team = "BUF", Pick = PickType.Spread,
             NflWeek = historicalWeek, Season = historicalSeason,
@@ -228,14 +221,10 @@ public class PicksTests
         // frizat-z3a follow-up: the Picks page never shows a game before its spread has posted,
         // so a pick for a week with literally no spreads at all can only be bad/forged input —
         // must be rejected, not silently accepted (was fail-open before this fix).
-        var repo = Substitute.For<ILeagueRepository>();
-        repo.GetNflWeeksAsync(Season).Returns([MakeNflWeek()]);
-        repo.UserExistsInLeagueAsync(UserId, LeagueId).Returns(true);
-        repo.GetUserNflPicksAsync(UserId, LeagueId, Season, Week).Returns([]);
-        repo.TryAddNflPicksAsync(Arg.Any<IEnumerable<NflPicks>>(), Arg.Any<string>(), Arg.Any<int>(), Arg.Any<int>(), Arg.Any<int>(), Arg.Any<int>()).Returns(true);
+        var repo = BuildAddPicksRepo();
         repo.GetNflSpreadsAsync(Season, Week).Returns((List<NflSpreads>?)null);
 
-        var controller = BuildController(repo, Substitute.For<IEspnCacheService>(), BuildPrincipal(UserId));
+        var controller = BuildController(repo, BuildPrincipal(UserId));
         var picks = new[] { MakePick("BUF") };
 
         var result = await controller.AddPicks(picks, BuildCurrentWeekService());
@@ -250,15 +239,9 @@ public class PicksTests
     {
         // Real spreads exist for this week (BUF vs MIA), just not for the picked team — same
         // rejection as the all-empty case above, just with other legitimate games present.
-        var futureKickoff = DateTimeOffset.UtcNow.AddHours(2);
-        var repo = Substitute.For<ILeagueRepository>();
-        repo.GetNflWeeksAsync(Season).Returns([MakeNflWeek()]);
-        repo.UserExistsInLeagueAsync(UserId, LeagueId).Returns(true);
-        repo.GetUserNflPicksAsync(UserId, LeagueId, Season, Week).Returns([]);
-        repo.TryAddNflPicksAsync(Arg.Any<IEnumerable<NflPicks>>(), Arg.Any<string>(), Arg.Any<int>(), Arg.Any<int>(), Arg.Any<int>(), Arg.Any<int>()).Returns(true);
-        repo.GetNflSpreadsAsync(Season, Week).Returns(MakeSpreads(futureKickoff)); // only BUF/MIA
+        var repo = BuildAddPicksRepo();
 
-        var controller = BuildController(repo, Substitute.For<IEspnCacheService>(), BuildPrincipal(UserId));
+        var controller = BuildController(repo, BuildPrincipal(UserId));
         var picks = new[] { MakePick("GHOST") };
 
         var result = await controller.AddPicks(picks, BuildCurrentWeekService());
@@ -274,16 +257,11 @@ public class PicksTests
     [Fact]
     public async Task AddPicks_WhenWeekIsBeforeLeagueStartWeek_ReturnsBadRequest()
     {
-        var futureKickoff = DateTimeOffset.UtcNow.AddHours(2);
-        var repo = Substitute.For<ILeagueRepository>();
-        repo.GetNflWeeksAsync(Season).Returns([MakeNflWeek()]);
-        repo.UserExistsInLeagueAsync(UserId, LeagueId).Returns(true);
-        repo.GetUserNflPicksAsync(UserId, LeagueId, Season, Week).Returns([]);
-        repo.GetNflSpreadsAsync(Season, Week).Returns(MakeSpreads(futureKickoff));
+        var repo = BuildAddPicksRepo();
         repo.GetLeagueJuiceMappingAsync(LeagueId, Season).Returns(
             new LeagueJuiceMapping { LeagueId = LeagueId, Season = Season, StartWeek = Week + 1 });
 
-        var controller = BuildController(repo, Substitute.For<IEspnCacheService>(), BuildPrincipal(UserId));
+        var controller = BuildController(repo, BuildPrincipal(UserId));
         var picks = new[] { MakePick("BUF") };
 
         // BuildCurrentWeekService defaults to this file's Week/Season, so this pick is otherwise
@@ -300,16 +278,10 @@ public class PicksTests
     {
         // Fail-open: no mapping means no configured restriction, matching StartWeek's own
         // property default (1) — must not newly break every league that predates this feature.
-        var futureKickoff = DateTimeOffset.UtcNow.AddHours(2);
-        var repo = Substitute.For<ILeagueRepository>();
-        repo.GetNflWeeksAsync(Season).Returns([MakeNflWeek()]);
-        repo.UserExistsInLeagueAsync(UserId, LeagueId).Returns(true);
-        repo.GetUserNflPicksAsync(UserId, LeagueId, Season, Week).Returns([]);
-        repo.TryAddNflPicksAsync(Arg.Any<IEnumerable<NflPicks>>(), Arg.Any<string>(), Arg.Any<int>(), Arg.Any<int>(), Arg.Any<int>(), Arg.Any<int>()).Returns(true);
-        repo.GetNflSpreadsAsync(Season, Week).Returns(MakeSpreads(futureKickoff));
+        var repo = BuildAddPicksRepo();
         repo.GetLeagueJuiceMappingAsync(LeagueId, Season).Returns((LeagueJuiceMapping?)null);
 
-        var controller = BuildController(repo, Substitute.For<IEspnCacheService>(), BuildPrincipal(UserId));
+        var controller = BuildController(repo, BuildPrincipal(UserId));
         var picks = new[] { MakePick("BUF") };
 
         var result = await controller.AddPicks(picks, BuildCurrentWeekService());
@@ -337,11 +309,8 @@ public class PicksTests
         repo.TryAddNflPicksAsync(Arg.Any<IEnumerable<NflPicks>>(), Arg.Any<string>(), Arg.Any<int>(), Arg.Any<int>(), Arg.Any<int>(), Arg.Any<int>()).Returns(true);
         repo.GetNflSpreadsAsync(Season, Week).Returns(MakeSpreads(DateTimeOffset.UtcNow.AddHours(2)));
 
-        var espn = Substitute.For<IEspnCacheService>();
-        espn.GetScoresAsync().Returns((EspnScores?)null);
-
         var principal = BuildPrincipal(jwtUserId);
-        var controller = BuildController(repo, espn, principal);
+        var controller = BuildController(repo, principal);
 
         // Pick DTO has attacker's userId
         var pick = new NflPickDto
@@ -378,19 +347,9 @@ public class PicksTests
         cache.Set(cacheKey, new List<NflPickDto> { new() { Team = "STALE" } });
         Assert.True(cache.TryGetValue(cacheKey, out _), "Cache must be primed before AddPicks");
 
-        var futureKickoff = DateTimeOffset.UtcNow.AddHours(2);
+        var repo = BuildAddPicksRepo();
 
-        var repo = Substitute.For<ILeagueRepository>();
-        repo.GetNflWeeksAsync(Season).Returns([MakeNflWeek()]);
-        repo.UserExistsInLeagueAsync(UserId, LeagueId).Returns(true);
-        repo.GetUserNflPicksAsync(UserId, LeagueId, Season, Week).Returns([]);
-        repo.TryAddNflPicksAsync(Arg.Any<IEnumerable<NflPicks>>(), Arg.Any<string>(), Arg.Any<int>(), Arg.Any<int>(), Arg.Any<int>(), Arg.Any<int>()).Returns(true);
-        repo.GetNflSpreadsAsync(Season, Week).Returns(MakeSpreads(futureKickoff));
-
-        var espn = Substitute.For<IEspnCacheService>();
-        espn.GetScoresAsync().Returns(BuildScores(futureKickoff));
-
-        var controller = BuildController(repo, espn, BuildPrincipal(UserId), cache);
+        var controller = BuildController(repo, BuildPrincipal(UserId), cache);
 
         await controller.AddPicks([MakePick("BUF")], BuildCurrentWeekService());
 
@@ -408,8 +367,7 @@ public class PicksTests
         var repo = Substitute.For<ILeagueRepository>();
         repo.UserExistsInLeagueAsync(UserId, LeagueId).Returns(false);
 
-        var espn = Substitute.For<IEspnCacheService>();
-        var controller = BuildController(repo, espn, BuildPrincipal(UserId));
+        var controller = BuildController(repo, BuildPrincipal(UserId));
 
         // Membership is checked before the current-week guard, so this never touches
         // currentWeekService — an unconfigured substitute is enough to satisfy the signature.
@@ -433,17 +391,9 @@ public class PicksTests
             Pick = PickType.Spread, NflWeek = Week, Season = Season,
         };
 
-        var repo = Substitute.For<ILeagueRepository>();
-        repo.GetNflWeeksAsync(Season).Returns([MakeNflWeek()]);
-        repo.UserExistsInLeagueAsync(UserId, LeagueId).Returns(true);
-        repo.GetUserNflPicksAsync(UserId, LeagueId, Season, Week).Returns([existingPick]);
-        repo.TryAddNflPicksAsync(Arg.Any<IEnumerable<NflPicks>>(), Arg.Any<string>(), Arg.Any<int>(), Arg.Any<int>(), Arg.Any<int>(), Arg.Any<int>()).Returns(true);
-        repo.GetNflSpreadsAsync(Season, Week).Returns(MakeSpreads(DateTimeOffset.UtcNow.AddHours(2)));
+        var repo = BuildAddPicksRepo(existingPick);
 
-        var espn = Substitute.For<IEspnCacheService>();
-        espn.GetScoresAsync().Returns((EspnScores?)null);
-
-        var controller = BuildController(repo, espn, BuildPrincipal(UserId));
+        var controller = BuildController(repo, BuildPrincipal(UserId));
 
         // Submit the same pick that already exists
         var result = await controller.AddPicks([MakePick("BUF")], BuildCurrentWeekService());
@@ -462,15 +412,9 @@ public class PicksTests
     [Fact]
     public async Task AddPicks_WhenWeekIsNotTheCurrentWeek_ReturnsBadRequest()
     {
-        var repo = Substitute.For<ILeagueRepository>();
-        repo.GetNflWeeksAsync(Season).Returns([MakeNflWeek()]);
-        repo.UserExistsInLeagueAsync(UserId, LeagueId).Returns(true);
-        repo.GetUserNflPicksAsync(UserId, LeagueId, Season, Week).Returns([]);
+        var repo = BuildAddPicksRepo();
 
-        var espn = Substitute.For<IEspnCacheService>();
-        espn.GetScoresAsync().Returns((EspnScores?)null);
-
-        var controller = BuildController(repo, espn, BuildPrincipal(UserId));
+        var controller = BuildController(repo, BuildPrincipal(UserId));
         // Pick targets Week 2, but the control table says Week 3 is the current one.
         var result = await controller.AddPicks([MakePick("BUF")], BuildCurrentWeekService(week: Week + 1));
 
@@ -482,15 +426,9 @@ public class PicksTests
     [Fact]
     public async Task AddPicks_WhenSeasonIsNotTheCurrentSeason_ReturnsBadRequest()
     {
-        var repo = Substitute.For<ILeagueRepository>();
-        repo.GetNflWeeksAsync(Season).Returns([MakeNflWeek()]);
-        repo.UserExistsInLeagueAsync(UserId, LeagueId).Returns(true);
-        repo.GetUserNflPicksAsync(UserId, LeagueId, Season, Week).Returns([]);
+        var repo = BuildAddPicksRepo();
 
-        var espn = Substitute.For<IEspnCacheService>();
-        espn.GetScoresAsync().Returns((EspnScores?)null);
-
-        var controller = BuildController(repo, espn, BuildPrincipal(UserId));
+        var controller = BuildController(repo, BuildPrincipal(UserId));
         var result = await controller.AddPicks([MakePick("BUF")], BuildCurrentWeekService(season: Season + 1));
 
         var badRequest = Assert.IsType<BadRequestObjectResult>(result.Result);
@@ -498,79 +436,14 @@ public class PicksTests
         await repo.DidNotReceive().TryAddNflPicksAsync(Arg.Any<IEnumerable<NflPicks>>(), Arg.Any<string>(), Arg.Any<int>(), Arg.Any<int>(), Arg.Any<int>(), Arg.Any<int>());
     }
 
-    [Fact]
-    public async Task AddPicks_WhenWeekMatchesTheCurrentWeek_ReturnsOk()
-    {
-        var repo = Substitute.For<ILeagueRepository>();
-        repo.GetNflWeeksAsync(Season).Returns([MakeNflWeek()]);
-        repo.UserExistsInLeagueAsync(UserId, LeagueId).Returns(true);
-        repo.GetUserNflPicksAsync(UserId, LeagueId, Season, Week).Returns([]);
-        repo.TryAddNflPicksAsync(Arg.Any<IEnumerable<NflPicks>>(), Arg.Any<string>(), Arg.Any<int>(), Arg.Any<int>(), Arg.Any<int>(), Arg.Any<int>()).Returns(true);
-        repo.GetNflSpreadsAsync(Season, Week).Returns(MakeSpreads(DateTimeOffset.UtcNow.AddHours(2)));
-
-        var espn = Substitute.For<IEspnCacheService>();
-        espn.GetScoresAsync().Returns((EspnScores?)null);
-
-        var controller = BuildController(repo, espn, BuildPrincipal(UserId));
-        var result = await controller.AddPicks([MakePick("BUF")], BuildCurrentWeekService());
-
-        var ok = Assert.IsType<OkObjectResult>(result.Result);
-        Assert.Equal(1, ok.Value);
-    }
-
     // ── GetLeaguePicks — pick reveal gate ─────────────────────────────────────
 
     private const string OtherUserId = "other-user-002";
 
-    /// <summary>
-    /// Builds an ESPN payload where BUF/MIA is STATUS_SCHEDULED (not started)
-    /// and DAL/NYG is STATUS_IN_PROGRESS (already kicked off).
-    /// </summary>
-    private static EspnScores BuildMixedStatusScores() => new()
-    {
-        Events =
-        [
-            new Event
-            {
-                Id = "e1", Season = new Season { Year = Season, Type = 2 }, Week = new Week { Number = Week },
-                Date = DateTimeOffset.UtcNow.AddHours(2),
-                Competitions =
-                [
-                    new Competition
-                    {
-                        Id = "c1", Date = DateTimeOffset.UtcNow.AddHours(2),
-                        Competitors =
-                        [
-                            new Competitor { Team = new EspnTeam { Abbreviation = "BUF" }, HomeAway = HomeAway.Home },
-                            new Competitor { Team = new EspnTeam { Abbreviation = "MIA" }, HomeAway = HomeAway.Away }
-                        ],
-                        Status = new EspnStatus { Type = new StatusType { Name = TypeName.StatusScheduled, Description = Description.Scheduled, Completed = false } },
-                        Odds = []
-                    }
-                ]
-            },
-            new Event
-            {
-                Id = "e2", Season = new Season { Year = Season, Type = 2 }, Week = new Week { Number = Week },
-                Date = DateTimeOffset.UtcNow.AddHours(-1),
-                Competitions =
-                [
-                    new Competition
-                    {
-                        Id = "c2", Date = DateTimeOffset.UtcNow.AddHours(-1),
-                        Competitors =
-                        [
-                            new Competitor { Team = new EspnTeam { Abbreviation = "DAL" }, HomeAway = HomeAway.Home },
-                            new Competitor { Team = new EspnTeam { Abbreviation = "NYG" }, HomeAway = HomeAway.Away }
-                        ],
-                        Status = new EspnStatus { Type = new StatusType { Name = TypeName.StatusInProgress, Description = Description.InProgress, Completed = false } },
-                        Odds = []
-                    }
-                ]
-            }
-        ]
-    };
-
+    // Reveal runs off the week's own stored kickoffs (NflSpreads.GameTime) — the same rule, and the
+    // same code (PickSubmission.VisibleTo), as CFB's GetAllPicks. It used to read ESPN's live board,
+    // which showed everyone's picks early when ESPN was down, and hid a finished week's picks while
+    // the same team was waiting to play its next game.
     private static NflPicks MakeNflPick(string userId, string team) => new()
     {
         LeagueId = LeagueId, UserId = userId, Team = team,
@@ -578,189 +451,49 @@ public class PicksTests
         User = new ApplicationUser { UserName = userId }
     };
 
-    private static ILeagueRepository BuildRepoWithPicks(params NflPicks[] picks)
+    private static ILeagueRepository BuildRepoWithPicks(DateTimeOffset bufMiaKickoff, params NflPicks[] picks)
     {
         var repo = Substitute.For<ILeagueRepository>();
         repo.UserExistsInLeagueAsync(UserId, LeagueId).Returns(true);
         repo.GetNflPicksAsync(LeagueId, Season, Week).Returns([.. picks]);
+        repo.GetNflSpreadsAsync(Season, Week).Returns(MakeSpreads(bufMiaKickoff));
         return repo;
     }
 
-    /// <summary>
-    /// Other users' picks for a game with STATUS_SCHEDULED must not be returned
-    /// to the caller — same rule as revealPicksForStartedGames on the frontend.
-    /// </summary>
-    [Fact]
-    public async Task GetLeaguePicks_HidesOtherUserPicksForScheduledGames()
+    private static async Task<List<NflPickDto>> GetLeaguePicks(ILeagueRepository repo, ClaimsPrincipal? principal = null)
     {
-        var repo = BuildRepoWithPicks(
-            MakeNflPick(UserId,      "BUF"),  // caller's own pick — always visible
-            MakeNflPick(OtherUserId, "MIA")); // other user on same not-started game
-
-        var espn = Substitute.For<IEspnCacheService>();
-        espn.GetScoresAsync().Returns(BuildMixedStatusScores());
-
-        var controller = BuildController(repo, espn, BuildPrincipal(UserId));
-
-        var result = await controller.GetLeaguePicks(LeagueId, Season, Week);
-
-        var ok = Assert.IsType<OkObjectResult>(result.Result);
-        var returned = Assert.IsAssignableFrom<IEnumerable<NflPickDto>>(ok.Value);
-        Assert.All(returned, p => Assert.Equal(UserId, p.UserId));
-        Assert.DoesNotContain(returned, p => p.UserId == OtherUserId && p.Team == "MIA");
+        var result = await BuildController(repo, principal ?? BuildPrincipal(UserId)).GetLeaguePicks(LeagueId, Season, Week);
+        return Assert.IsAssignableFrom<IEnumerable<NflPickDto>>(Assert.IsType<OkObjectResult>(result.Result).Value).ToList();
     }
 
-    /// <summary>
-    /// Other users' picks for games with STATUS_IN_PROGRESS must be returned — the
-    /// game has started so picks are no longer secret.
-    /// </summary>
     [Fact]
-    public async Task GetLeaguePicks_ShowsOtherUserPicksForStartedGames()
+    public async Task GetLeaguePicks_BeforeKickoff_ShowsOnlyTheCallersOwn()
     {
-        var repo = BuildRepoWithPicks(
-            MakeNflPick(UserId,      "DAL"),  // caller pick on in-progress game
-            MakeNflPick(OtherUserId, "NYG")); // other user on same in-progress game
+        var kickoff = DateTimeOffset.UtcNow.AddHours(2);
+        var repo = BuildRepoWithPicks(kickoff, MakeNflPick(UserId, "BUF"), MakeNflPick(OtherUserId, "MIA"));
 
-        var espn = Substitute.For<IEspnCacheService>();
-        espn.GetScoresAsync().Returns(BuildMixedStatusScores());
-
-        var controller = BuildController(repo, espn, BuildPrincipal(UserId));
-
-        var result = await controller.GetLeaguePicks(LeagueId, Season, Week);
-
-        var ok = Assert.IsType<OkObjectResult>(result.Result);
-        var returned = Assert.IsAssignableFrom<IEnumerable<NflPickDto>>(ok.Value).ToList();
-        Assert.Contains(returned, p => p.UserId == OtherUserId && p.Team == "NYG");
+        Assert.Equal(UserId, Assert.Single(await GetLeaguePicks(repo)).UserId);
     }
 
-    /// <summary>
-    /// The caller's own picks are always visible — even when their game is still STATUS_SCHEDULED.
-    /// </summary>
     [Fact]
-    public async Task GetLeaguePicks_AlwaysShowsCallerOwnPicks()
+    public async Task GetLeaguePicks_AfterKickoff_ShowsEveryones()
     {
-        var repo = BuildRepoWithPicks(MakeNflPick(UserId, "BUF")); // scheduled game
+        var kickoff = DateTimeOffset.UtcNow.AddMinutes(-30);
+        var repo = BuildRepoWithPicks(kickoff, MakeNflPick(UserId, "BUF"), MakeNflPick(OtherUserId, "MIA"));
 
-        var espn = Substitute.For<IEspnCacheService>();
-        espn.GetScoresAsync().Returns(BuildMixedStatusScores());
-
-        var controller = BuildController(repo, espn, BuildPrincipal(UserId));
-
-        var result = await controller.GetLeaguePicks(LeagueId, Season, Week);
-
-        var ok = Assert.IsType<OkObjectResult>(result.Result);
-        var returned = Assert.IsAssignableFrom<IEnumerable<NflPickDto>>(ok.Value).ToList();
-        Assert.Single(returned);
-        Assert.Equal("BUF", returned[0].Team);
+        Assert.Equal(2, (await GetLeaguePicks(repo)).Count);
     }
 
-    /// <summary>
-    /// When the ESPN cache is unavailable, GetLeaguePicks must fail open and return
-    /// all picks rather than silently hiding them.
-    /// </summary>
     [Fact]
-    public async Task GetLeaguePicks_WhenEspnCacheNull_ReturnsAllPicks()
+    public async Task GetLeaguePicks_AdminSeesAllPicksBeforeKickoff()
     {
-        var repo = BuildRepoWithPicks(
-            MakeNflPick(UserId,      "BUF"),
-            MakeNflPick(OtherUserId, "MIA"));
+        var kickoff = DateTimeOffset.UtcNow.AddHours(2);
+        var repo = BuildRepoWithPicks(kickoff, MakeNflPick(UserId, "BUF"), MakeNflPick(OtherUserId, "MIA"));
+        repo.UserExistsInLeagueAsync(Arg.Any<string>(), LeagueId).Returns(false); // admin isn't a member
+        var admin = new ClaimsPrincipal(new ClaimsIdentity(
+            [new Claim(ClaimTypes.NameIdentifier, "admin-001"), new Claim(ClaimTypes.Role, "Administrator")], "Test"));
 
-        var espn = Substitute.For<IEspnCacheService>();
-        espn.GetScoresAsync().Returns((EspnScores?)null);
-
-        var controller = BuildController(repo, espn, BuildPrincipal(UserId));
-
-        var result = await controller.GetLeaguePicks(LeagueId, Season, Week);
-
-        var ok = Assert.IsType<OkObjectResult>(result.Result);
-        var returned = Assert.IsAssignableFrom<IEnumerable<NflPickDto>>(ok.Value).ToList();
-        Assert.Equal(2, returned.Count);
-    }
-
-    /// <summary>
-    /// Admins bypass the pick-reveal filter and always receive all picks regardless
-    /// of game status.
-    /// </summary>
-    [Fact]
-    public async Task GetLeaguePicks_AdminSeesAllPicksRegardlessOfGameStatus()
-    {
-        var repo = Substitute.For<ILeagueRepository>();
-        // Admin is NOT in the league — but should still get picks
-        repo.UserExistsInLeagueAsync(Arg.Any<string>(), LeagueId).Returns(false);
-        repo.GetNflPicksAsync(LeagueId, Season, Week).Returns(
-        [
-            MakeNflPick(UserId,      "BUF"),  // scheduled game
-            MakeNflPick(OtherUserId, "MIA"),  // scheduled game
-        ]);
-
-        var espn = Substitute.For<IEspnCacheService>();
-        espn.GetScoresAsync().Returns(BuildMixedStatusScores());
-
-        var adminPrincipal = new System.Security.Claims.ClaimsPrincipal(
-            new System.Security.Claims.ClaimsIdentity(
-            [
-                new System.Security.Claims.Claim(ClaimTypes.NameIdentifier, "admin-001"),
-                new System.Security.Claims.Claim(ClaimTypes.Role, "Administrator"),
-            ], "Test"));
-
-        var controller = BuildController(repo, espn, adminPrincipal);
-
-        var result = await controller.GetLeaguePicks(LeagueId, Season, Week);
-
-        var ok = Assert.IsType<OkObjectResult>(result.Result);
-        var returned = Assert.IsAssignableFrom<IEnumerable<NflPickDto>>(ok.Value).ToList();
-        Assert.Equal(2, returned.Count);
-    }
-
-    /// <summary>
-    /// ESPN says STATUS_SCHEDULED but the scheduled kickoff time is in the past — the
-    /// cache is just stale. Picks must be revealed because the game has de facto started.
-    /// </summary>
-    [Fact]
-    public async Task GetLeaguePicks_ShowsOtherPicksForScheduledStatus_WhenKickoffTimeHasPassed()
-    {
-        var repo = BuildRepoWithPicks(
-            MakeNflPick(UserId,      "BUF"),
-            MakeNflPick(OtherUserId, "MIA"));
-
-        // Build a stale-cache scenario: ESPN still says SCHEDULED but Date is 30 min ago
-        var staleScheduled = new EspnScores
-        {
-            Events =
-            [
-                new Event
-                {
-                    Id = "e1", Season = new Season { Year = Season, Type = 2 }, Week = new Week { Number = Week },
-                    Date = DateTimeOffset.UtcNow.AddMinutes(-30),
-                    Competitions =
-                    [
-                        new Competition
-                        {
-                            Id = "c1", Date = DateTimeOffset.UtcNow.AddMinutes(-30),
-                            Competitors =
-                            [
-                                new Competitor { Team = new EspnTeam { Abbreviation = "BUF" }, HomeAway = HomeAway.Home },
-                                new Competitor { Team = new EspnTeam { Abbreviation = "MIA" }, HomeAway = HomeAway.Away }
-                            ],
-                            Status = new EspnStatus { Type = new StatusType { Name = TypeName.StatusScheduled, Description = Description.Scheduled, Completed = false } },
-                            Odds = []
-                        }
-                    ]
-                }
-            ]
-        };
-
-        var espn = Substitute.For<IEspnCacheService>();
-        espn.GetScoresAsync().Returns(staleScheduled);
-
-        var controller = BuildController(repo, espn, BuildPrincipal(UserId));
-
-        var result = await controller.GetLeaguePicks(LeagueId, Season, Week);
-
-        var ok = Assert.IsType<OkObjectResult>(result.Result);
-        var returned = Assert.IsAssignableFrom<IEnumerable<NflPickDto>>(ok.Value).ToList();
-        // Both picks must be visible — the game has kicked off even though ESPN cache is stale
-        Assert.Equal(2, returned.Count);
+        Assert.Equal(2, (await GetLeaguePicks(repo, admin)).Count);
     }
 
     // ── AddPicks — cap enforcement now delegates to the atomic TryAddNflPicksAsync guard ──────
@@ -774,16 +507,11 @@ public class PicksTests
     [Fact]
     public async Task AddPicks_WhenTryAddNflPicksAsyncReportsNoRoom_ReturnsBadRequest()
     {
-        var futureKickoff = DateTimeOffset.UtcNow.AddHours(2);
-        var repo = Substitute.For<ILeagueRepository>();
-        repo.GetNflWeeksAsync(Season).Returns([MakeNflWeek()]);
-        repo.UserExistsInLeagueAsync(UserId, LeagueId).Returns(true);
-        repo.GetUserNflPicksAsync(UserId, LeagueId, Season, Week).Returns([]);
-        repo.GetNflSpreadsAsync(Season, Week).Returns(MakeSpreads(futureKickoff));
-        repo.TryAddNflPicksAsync(Arg.Any<IEnumerable<NflPicks>>(), Arg.Any<string>(), Arg.Any<int>(), Arg.Any<int>(), Arg.Any<int>(), Arg.Any<int>())
+        var repo = BuildAddPicksRepo();
+        repo.TryAddNflPicksAsync(Arg.Any<IEnumerable<NflPicks>>(), UserId, LeagueId, Season, Week, Arg.Any<int>())
             .Returns(false);
 
-        var controller = BuildController(repo, Substitute.For<IEspnCacheService>(), BuildPrincipal(UserId));
+        var controller = BuildController(repo, BuildPrincipal(UserId));
         var result = await controller.AddPicks([MakePick("BUF")], BuildCurrentWeekService());
 
         var badRequest = Assert.IsType<BadRequestObjectResult>(result.Result);
@@ -797,16 +525,9 @@ public class PicksTests
     [Fact]
     public async Task AddPicks_CapsAtTheCurrentWeekRowsRequiredPicks()
     {
-        var futureKickoff = DateTimeOffset.UtcNow.AddHours(2);
-        var repo = Substitute.For<ILeagueRepository>();
-        repo.GetNflWeeksAsync(Season).Returns([MakeNflWeek()]);
-        repo.UserExistsInLeagueAsync(UserId, LeagueId).Returns(true);
-        repo.GetUserNflPicksAsync(UserId, LeagueId, Season, Week).Returns([]);
-        repo.GetNflSpreadsAsync(Season, Week).Returns(MakeSpreads(futureKickoff));
-        repo.TryAddNflPicksAsync(Arg.Any<IEnumerable<NflPicks>>(), Arg.Any<string>(), Arg.Any<int>(), Arg.Any<int>(), Arg.Any<int>(), Arg.Any<int>())
-            .Returns(true);
+        var repo = BuildAddPicksRepo();
 
-        var controller = BuildController(repo, Substitute.For<IEspnCacheService>(), BuildPrincipal(UserId));
+        var controller = BuildController(repo, BuildPrincipal(UserId));
         await controller.AddPicks([MakePick("BUF")], BuildCurrentWeekService(requiredPicks: 2));
 
         await repo.Received(1).TryAddNflPicksAsync(Arg.Any<IEnumerable<NflPicks>>(), UserId, LeagueId, Season, Week, 2);
@@ -823,7 +544,7 @@ public class PicksTests
         repo.GetNflSpreadsAsync(Season, Week).Returns(MakeSpreads(futureKickoff));
         repo.TryRemoveNflPickAsync(UserId, LeagueId, Season, Week, "BUF", PickType.Spread).Returns(true);
 
-        var controller = BuildController(repo, Substitute.For<IEspnCacheService>(), BuildPrincipal(UserId));
+        var controller = BuildController(repo, BuildPrincipal(UserId));
         var result = await controller.RemoveMyPick(MakePick("BUF"));
 
         Assert.IsType<NoContentResult>(result);
@@ -838,7 +559,7 @@ public class PicksTests
         repo.UserExistsInLeagueAsync(UserId, LeagueId).Returns(true);
         repo.GetNflSpreadsAsync(Season, Week).Returns(MakeSpreads(pastKickoff));
 
-        var controller = BuildController(repo, Substitute.For<IEspnCacheService>(), BuildPrincipal(UserId));
+        var controller = BuildController(repo, BuildPrincipal(UserId));
         var result = await controller.RemoveMyPick(MakePick("BUF"));
 
         var badRequest = Assert.IsType<BadRequestObjectResult>(result);
@@ -869,7 +590,7 @@ public class PicksTests
             Pick = PickType.Spread, NflWeek = Week, Season = Season,
         };
 
-        var controller = BuildController(repo, Substitute.For<IEspnCacheService>(), BuildPrincipal(jwtUserId));
+        var controller = BuildController(repo, BuildPrincipal(jwtUserId));
         await controller.RemoveMyPick(dto);
 
         await repo.Received(1).TryRemoveNflPickAsync(jwtUserId, LeagueId, Season, Week, "BUF", PickType.Spread);
@@ -889,7 +610,7 @@ public class PicksTests
         repo.GetNflSpreadsAsync(Season, Week).Returns(MakeSpreads(futureKickoff));
         repo.TryRemoveNflPickAsync(UserId, LeagueId, Season, Week, "BUF", PickType.Spread).Returns(false);
 
-        var controller = BuildController(repo, Substitute.For<IEspnCacheService>(), BuildPrincipal(UserId));
+        var controller = BuildController(repo, BuildPrincipal(UserId));
         var result = await controller.RemoveMyPick(MakePick("BUF"));
 
         Assert.IsType<NoContentResult>(result);
@@ -901,7 +622,7 @@ public class PicksTests
         var repo = Substitute.For<ILeagueRepository>();
         repo.UserExistsInLeagueAsync(UserId, LeagueId).Returns(false);
 
-        var controller = BuildController(repo, Substitute.For<IEspnCacheService>(), BuildPrincipal(UserId));
+        var controller = BuildController(repo, BuildPrincipal(UserId));
         var result = await controller.RemoveMyPick(MakePick("BUF"));
 
         Assert.IsType<ForbidResult>(result);

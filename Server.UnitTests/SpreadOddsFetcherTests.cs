@@ -78,10 +78,25 @@ public class SpreadOddsFetcherTests
         Assert.Equal(2.5, result.Value.AwaySpread);
     }
 
+    [Theory]
+    [InlineData("PK")] // how a pick'em game is written: a real line of 0, not a missing one
+    [InlineData("pk")]
+    [InlineData("EVEN")]
+    public async Task FetchAsync_ReadsAPickEmAsAZeroSpread(string pickEm)
+    {
+        var result = await SpreadOddsFetcher.FetchAsync(
+            getByProvider: (_, _) => Task.FromResult<EspnCoreOddsItem?>(MakeOdds(pickEm, pickEm)),
+            getAny: _ => Task.FromResult<EspnCoreOddsApiResponse?>(null),
+            eventId: 1,
+            gameLabel: "TEST");
+
+        Assert.Equal(new SpreadOddsFetcher.ParsedSpread(0, 0, 45.5), result);
+    }
+
     [Fact]
     public async Task FetchAsync_ReturnsNull_WhenSpreadIsNotParseable()
     {
-        var odds = MakeOdds("PK", "PK"); // pick'em games can render as non-numeric text
+        var odds = MakeOdds("OFF", "OFF"); // off the board
 
         var result = await SpreadOddsFetcher.FetchAsync(
             getByProvider: (_, _) => Task.FromResult<EspnCoreOddsItem?>(odds),

@@ -28,10 +28,6 @@ export interface VapidPublicKeyDto {
   publicKey: string;
 }
 
-export interface MessageResponseDto {
-  message: string;
-}
-
 export interface PushDeviceCountDto {
   count: number;
 }

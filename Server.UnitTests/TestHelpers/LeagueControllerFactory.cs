@@ -18,7 +18,6 @@ internal static class LeagueControllerFactory {
         ILeagueRepository? repo = null,
         UserManager<ApplicationUser>? userManager = null,
         ISpreadCalculatorProvider? spreadCalculatorProvider = null,
-        IEspnCacheService? espnCacheService = null,
         IInvitationService? invitationService = null,
         ILeagueInviteLinkService? leagueInviteLinkService = null,
         ILeagueMembershipInviteService? membershipInviteService = null,
@@ -29,7 +28,6 @@ internal static class LeagueControllerFactory {
             NullLogger<LeagueController>.Instance,
             userManager ?? UserManagerStub.Create(),
             spreadCalculatorProvider ?? Substitute.For<ISpreadCalculatorProvider>(),
-            espnCacheService ?? Substitute.For<IEspnCacheService>(),
             invitationService ?? Substitute.For<IInvitationService>(),
             leagueInviteLinkService ?? Substitute.For<ILeagueInviteLinkService>(),
             membershipInviteService ?? Substitute.For<ILeagueMembershipInviteService>());

@@ -1,4 +1,6 @@
-import { isGameDecided } from '../utils/gameHelpers';
+import { isGameDecided, computeHomeCovers, computeAwayCovers, computeOverWins, computeUnderWins } from '../utils/gameHelpers';
+import type { EspnWeather } from '../types/espn';
+import type { LiveGame } from '../types/liveGame';
 import type { PickType } from '../types/picks';
 import type { MemberPickCountDto } from '../types/league';
 
@@ -139,6 +141,47 @@ export interface GameView {
   /** AP Top 25 rank (1-25), null/undefined when unranked. CFB-only — NFL has no polls. */
   homeRank?: number | null;
   awayRank?: number | null;
+}
+
+/** Live games by matchup, for toGameView. */
+export function liveGamesByMatchup(liveGames: LiveGame[]): Map<string, LiveGame> {
+  return new Map(liveGames.map(g => [`${g.homeTeam}-${g.awayTeam}`, g]));
+}
+
+/** ESPN's weather for a game, as GameView carries it. */
+export function espnWeather(weather: EspnWeather | null | undefined): GameView['weather'] {
+  return weather
+    ? { displayValue: weather.displayValue, conditionId: weather.conditionId, temperatureF: weather.temperature }
+    : undefined;
+}
+
+/**
+ * Finishes a GameView from what an adapter read: who covers, and the live situation and clock.
+ * situation and period/displayClock are independently nullable (frizat-66c) — ESPN omits the
+ * situation at halftime or between snaps while the clock is still there; never derive one from
+ * the other.
+ */
+export function toGameView(
+  game: Omit<GameView, 'homeCovers' | 'awayCovers' | 'overWins' | 'underWins' | 'situation' | 'period' | 'displayClock'>,
+  liveGames?: Map<string, LiveGame>,
+): GameView {
+  const { gameStatus: status, homeScore, awayScore } = game;
+  const live = liveGames?.get(`${game.homeTeam}-${game.awayTeam}`);
+  return {
+    ...game,
+    homeCovers: computeHomeCovers(status, game.homeSpread, homeScore, awayScore),
+    awayCovers: computeAwayCovers(status, game.awaySpread, homeScore, awayScore),
+    overWins: computeOverWins(status, game.overThreshold, homeScore, awayScore),
+    underWins: computeUnderWins(status, game.underThreshold, homeScore, awayScore),
+    situation: live?.situation ?? null,
+    period: live?.period,
+    displayClock: live?.displayClock,
+  };
+}
+
+/** The Scores page's two pick lists: everyone's for games that have started, and the caller's own. */
+export function splitScoresPicks(picks: PickView[], games: GameView[], userId: string) {
+  return { allPicks: revealPicksForStartedGames(picks, games, userId), userPicks: picks.filter(p => p.userId === userId) };
 }
 
 export interface PickView {

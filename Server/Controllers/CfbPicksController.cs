@@ -138,11 +138,6 @@ public class CfbPicksController(ICfbPicksRepository repo, ICfbRepository cfbRepo
 
     private string CurrentUserId => User.FindFirstValue(ClaimTypes.NameIdentifier) ?? string.Empty;
 
-    // CFB has no live ESPN status feed the way NFL does (see cfbAdapter.ts) — CfbSpreads.GameTime
-    // is the source of truth for kickoff time, same as the frontend's own gameIsLocked check.
-    // GameHelpers.StartedTeams (shared with LeagueController's identical NFL guard) returns both
-    // home and away team names for started games — a pick can be on either side.
-
     [HttpGet("picks/{leagueId}/{cfbSlateId}")]
     public async Task<IActionResult> GetAllPicks(int leagueId, int cfbSlateId) {
         var callerId = CurrentUserId;
@@ -157,14 +152,10 @@ public class CfbPicksController(ICfbPicksRepository repo, ICfbRepository cfbRepo
         await Task.WhenAll(allPicksTask, spreadsTask);
         var allPicks = allPicksTask.Result.ToList();
 
-        // Hide other users' picks for games that haven't kicked off yet — same rule as NFL's
-        // GetLeaguePicks. Admins always see all picks, same as NFL.
-        if (!isAdmin) {
-            var startedTeams = GameHelpers.StartedTeams(spreadsTask.Result, DateTimeOffset.UtcNow, s => s.GameTime, s => s.HomeTeam, s => s.AwayTeam);
-            allPicks = allPicks
-                .Where(p => p.UserId == callerId || startedTeams.Contains(p.Team))
-                .ToList();
-        }
+        // Hide other users' picks for games that haven't kicked off yet (PickSubmission.VisibleTo,
+        // the same rule as NFL's GetLeaguePicks). Admins always see all picks.
+        if (!isAdmin)
+            allPicks = PickSubmission.VisibleTo(callerId, allPicks, spreadsTask.Result, DateTimeOffset.UtcNow, p => p.UserId, p => p.Team);
 
         return Ok(allPicks);
     }
@@ -239,45 +230,23 @@ public class CfbPicksController(ICfbPicksRepository repo, ICfbRepository cfbRepo
         if (currentSlate is null || request.Season != currentSlate.Season || request.CfbSlateId != currentSlate.Id)
             return BadRequest("Picks are only accepted for the current slate.");
 
-        // Guard: reject picks for any game that has already kicked off. Matched by team name
-        // (either side) rather than an ESPN id — a team plays at most one game per slate, so
-        // Team alone unambiguously identifies which CfbSpreads row a pick belongs to.
-        var startedTeams = GameHelpers.StartedTeams(spreadsTask.Result, DateTimeOffset.UtcNow, s => s.GameTime, s => s.HomeTeam, s => s.AwayTeam);
-
         // Guard: reject picks for a team we KNOW is excluded from the league (MAC Tue/Wed,
-        // unranked, etc. — frizat-9m0). This only rejects positive knowledge of ineligibility.
-        var ineligibleTeams = spreadsTask.Result.WhereLeagueIneligible()
+        // unranked, etc. — frizat-9m0). CFB-only; every other check is shared with LeagueController.
+        var spreads = spreadsTask.Result.ToList();
+        var ineligibleTeams = spreads.WhereLeagueIneligible()
             .SelectMany(s => new[] { s.HomeTeam, s.AwayTeam }).ToHashSet();
-
-        // Guard: reject a pick for any team with no spread row at all this slate — the Picks page
-        // never shows a game before its spread posts, so this can only be bad/forged input, never
-        // a legitimate race (frizat-z3a follow-up; mirrors LeagueController's identical NFL guard).
-        var teamsWithSpread = GameHelpers.TeamsWithSpread(spreadsTask.Result, s => s.HomeTeam, s => s.AwayTeam);
-
-        foreach (var pick in request.Picks) {
-            if (startedTeams.Contains(pick.Team))
-                return BadRequest($"Pick rejected: {pick.Team}'s game has already kicked off.");
-            if (ineligibleTeams.Contains(pick.Team))
-                return BadRequest($"Pick rejected: {pick.Team}'s game is not part of this league's slate.");
-            if (!teamsWithSpread.Contains(pick.Team))
-                return BadRequest($"Pick rejected: no spread found for {pick.Team}.");
-        }
-
-        var existingPicks = existingPicksTask.Result.ToList();
-        var existingKeys = existingPicks
-            .Select(p => $"{p.Team}|{p.PickType}")
-            .ToHashSet();
-        var newPicks = request.Picks
-            .Where(p => !existingKeys.Contains($"{p.Team}|{p.PickType}"))
-            .Select(p => new CfbPicks {
-                UserId      = userId,
-                LeagueId    = request.LeagueId,
-                CfbSlateId  = request.CfbSlateId,
-                Team        = p.Team,
-                PickType    = p.PickType,
-                Season      = request.Season,
-            })
-            .ToList();
+        var check = PickSubmission.Check(request.Picks.Select(p => new PickRow(p.Team, p.PickType)),
+            existingPicksTask.Result.Select(p => new PickRow(p.Team, p.PickType)), spreads, DateTimeOffset.UtcNow, ineligibleTeams);
+        if (check.Error is not null)
+            return BadRequest(check.Error);
+        var newPicks = check.NewPicks.Select(p => new CfbPicks {
+            UserId     = userId,
+            LeagueId   = request.LeagueId,
+            CfbSlateId = request.CfbSlateId,
+            Team       = p.Team,
+            PickType   = p.PickType,
+            Season     = request.Season,
+        }).ToList();
 
         var requiredPicks = slate.RequiredPicks; // copied from the control table (frizat-d47)
         // Atomic: re-checks the cap and inserts inside one advisory-lock-held transaction — see
@@ -300,9 +269,9 @@ public class CfbPicksController(ICfbPicksRepository repo, ICfbRepository cfbRepo
             return Forbid();
 
         var spreads = await cfbRepo.GetSpreadsForSlateAsync(dto.CfbSlateId);
-        var startedTeams = GameHelpers.StartedTeams(spreads, DateTimeOffset.UtcNow, s => s.GameTime, s => s.HomeTeam, s => s.AwayTeam);
-        if (startedTeams.Contains(dto.Team))
-            return BadRequest($"Pick cannot be removed: {dto.Team}'s game has already kicked off.");
+        var removalError = PickSubmission.RemovalError(dto.Team, spreads, DateTimeOffset.UtcNow);
+        if (removalError is not null)
+            return BadRequest(removalError);
 
         await repo.TryRemovePickAsync(userId, dto.LeagueId, dto.Season, dto.CfbSlateId, dto.Team, dto.PickType);
         return NoContent();

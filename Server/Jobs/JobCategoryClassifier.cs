@@ -22,6 +22,8 @@ public static class JobCategoryClassifier {
         [typeof(NflSpreadJob)] = new("NFL Spreads", true, LeagueType.Nfl),
         [typeof(CfbSpreadSchedulerJob)] = new("CFB Spreads", false, LeagueType.Cfb),
         [typeof(CfbSpreadJob)] = new("CFB Spreads", true, LeagueType.Cfb),
+        [typeof(MissingOddsJob<NflSpreadJob>)] = new("NFL Spreads", false, LeagueType.Nfl),
+        [typeof(MissingOddsJob<CfbSpreadJob>)] = new("CFB Spreads", false, LeagueType.Cfb),
         [typeof(LeagueJuiceSchedulerJob)] = new("Juice", false),
         [typeof(LeagueJuiceReminderJob)] = new("Juice", true),
         [typeof(LeagueJuiceLockJob)] = new("Juice", true),
