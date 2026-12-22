@@ -98,12 +98,6 @@ public class GoogleEmailSender(ILogger<GoogleEmailSender> logger, IHttpClientFac
              <p>If you didn't request this change, you can safely ignore this email.</p>
              """));
 
-    public Task SendTemplatedMessageAsync(ApplicationUser? user, string email, string title, string message) {
-        var personalizedMessage = user is null ? message
-            : $"<p>Hello <strong>{WebUtility.HtmlEncode(user.UserName)}</strong>,</p>\n" + message;
-        return SendEmailAsync(email, title, BuildEmailTemplate(title, personalizedMessage));
-    }
-
     #endregion
 
     #region Gmail API

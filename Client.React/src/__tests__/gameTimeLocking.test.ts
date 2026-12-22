@@ -4,7 +4,7 @@
  * These tests verify per-game kickoff time locking replaces the blanket noon-CST cutoff.
  * Write RED first: isAfterKickoff doesn't exist yet — tests will fail on import.
  */
-import { isAfterKickoff, shouldShowGamePicks } from '../utils/gameHelpers';
+import { isAfterKickoff } from '../utils/gameHelpers';
 import { createCompetition } from '../test/fixtures';
 
 // Helper: competition with a specific date offset from now
@@ -55,24 +55,5 @@ describe('isAfterKickoff', () => {
 
     expect(isAfterKickoff(tnfComp, now)).toBe(true);
     expect(isAfterKickoff(sundayComp, now)).toBe(false);
-  });
-});
-
-describe('shouldShowGamePicks', () => {
-  it('returns true when game has started (ESPN status updated)', () => {
-    const comp = createCompetition({ homeTeam: 'BUF', awayTeam: 'MIA', gameStarted: true });
-    expect(shouldShowGamePicks(comp)).toBe(true);
-  });
-
-  it('returns true for scheduled game past its kickoff time (ESPN status not yet updated)', () => {
-    const pastKickoff = new Date(Date.now() - 5 * 60 * 1000).toISOString(); // 5 min ago
-    const comp = createCompetition({ homeTeam: 'BUF', awayTeam: 'MIA', gameStarted: false, date: pastKickoff });
-    expect(shouldShowGamePicks(comp)).toBe(true);
-  });
-
-  it('returns false for scheduled game before its kickoff time', () => {
-    const futureKickoff = new Date(Date.now() + 2 * 60 * 60 * 1000).toISOString(); // 2 hrs from now
-    const comp = createCompetition({ homeTeam: 'BUF', awayTeam: 'MIA', gameStarted: false, date: futureKickoff });
-    expect(shouldShowGamePicks(comp)).toBe(false);
   });
 });

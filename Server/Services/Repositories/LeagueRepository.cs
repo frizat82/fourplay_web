@@ -467,12 +467,6 @@ public class LeagueRepository(IDbContextFactory<ApplicationDbContext> dbContextF
         await db.SaveChangesAsync();
     }
 
-    public async Task AddNflPicksAsync(IEnumerable<NflPicks> picks) {
-        await using var db = await dbContextFactory.CreateDbContextAsync();
-        await db.NflPicks.AddRangeAsync(picks);
-        await db.SaveChangesAsync();
-    }
-
     public async Task<bool> TryAddNflPicksAsync(IEnumerable<NflPicks> newPicks, string userId, int leagueId, int season, int week, int requiredPicks) {
         await using var db = await dbContextFactory.CreateDbContextAsync();
         return await PickConcurrencyGuard.TryAddAsync(db, NflPickLock(userId, leagueId, season, week),

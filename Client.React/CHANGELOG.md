@@ -6,7 +6,8 @@ Format: `## ` release headings and single-line `- ` bullets only — no bold, li
 
 ## 2026-12-22
 - NFL playoffs: picking both the spread and the Over/Under on the same game's home team now saves both; the second pick used to look saved but was dropped.
-- Spreads: a game ESPN has no odds for when the week's spreads post is now checked again every hour until kickoff, for NFL and CFB, so it can still be picked (Job Manager: NFL Missing Odds and CFB Missing Odds).
+- Spreads: when ESPN has no odds for a game as the week's spreads post, it is checked again every hour until the odds arrive or it kicks off, for NFL and CFB, so it can still be picked (Job Manager: NFL Missing Odds and CFB Missing Odds). Nothing runs hourly when no game is missing odds.
+- Database: daily background jobs now all run around 6am CST, so they wake the database once a day instead of four times.
 - NFL Scores: other members' picks now appear at each game's scheduled kickoff, the moment picks lock, the same as CFB; they no longer show early when ESPN is down, or disappear from past weeks.
 
 ## 2026-12-20

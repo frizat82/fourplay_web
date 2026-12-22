@@ -406,6 +406,8 @@ builder.Services.AddQuartz(q => {
     // against an ephemeral demo/replay stack — not just the ESPN-specific jobs below.
     if (!seedsDemoData)
     {
+        // The database sleeps when idle and bills for the time it's awake (~5 min per wake), so every
+        // daily job runs within a few minutes of 6am CST: one wake a day, not one per job.
 
         // NFL Spreads — frizat-pxy: NflSpreadJob has no fixed trigger of its own anymore.
         // NflSpreadSchedulerJob reads NflSeasonWeekConfig.SpreadLockDatetime and registers a precise
@@ -446,7 +448,7 @@ builder.Services.AddQuartz(q => {
         // means we don't have to know exactly which day ESPN's curatedRank field updates on. The
         // job itself is a cheap no-op once a week's games are all final, so this costs nothing on
         // the other six days.
-        q.ScheduleCstCronJob<CfbRankingCaptureJob>("CFB Ranking Capture Daily", "Daily catch-up pass for CFB rankings — covers a missed Monday run and CFP Tuesday releases", "0 15 6 * * ?");
+        q.ScheduleCstCronJob<CfbRankingCaptureJob>("CFB Ranking Capture Daily", "Daily catch-up pass for CFB rankings — covers a missed Monday run and CFP Tuesday releases", "0 1 6 * * ?");
 
         // CFB Spreads — mirrors NflSpreadSchedulerJob above exactly: CfbSpreadJob has no fixed trigger
         // of its own; CfbSpreadSchedulerJob reads CfbSeasonWeekConfig.SpreadLockDatetime and registers
@@ -460,11 +462,12 @@ builder.Services.AddQuartz(q => {
         );
         q.ScheduleCstCronJob<CfbSpreadSchedulerJob>("CFB Spread Scheduler Daily", "Daily catch-up pass for CFB spread-lock triggers", "0 0 6 * * ?");
 
-        // Missing odds — hourly, both sports: a game ESPN had no odds for when its week's spreads
-        // posted would otherwise never get a line, so nobody could pick it. Not named "NFL/CFB
-        // Spreads ...": the Job Manager's "run spreads now" picks jobs by that prefix.
-        q.ScheduleCstCronJob<MissingOddsJob<NflSpreadJob>>("NFL Missing Odds", "Hourly: adds spreads for this week's NFL games that had no odds yet", "0 20 * * * ?");
-        q.ScheduleCstCronJob<MissingOddsJob<CfbSpreadJob>>("CFB Missing Odds", "Hourly: adds spreads for this week's CFB games that had no odds yet", "0 40 * * * ?");
+        // Missing odds, both sports: a game ESPN had no odds for when its week's spreads posted would
+        // otherwise never get a line, so nobody could pick it. The spread job queues the hourly
+        // looks itself, only while a game is missing (see MissingOddsJobs); these times just pick
+        // that up again after a restart, and once a day.
+        q.ScheduleMissingOddsJob<NflSpreadJob>(MissingOddsJobs.Nfl, "Adds spreads for this week's NFL games that had no odds yet; hourly only while one is missing");
+        q.ScheduleMissingOddsJob<CfbSpreadJob>(MissingOddsJobs.Cfb, "Adds spreads for this week's CFB games that had no odds yet; hourly only while one is missing");
 
         // CFB Scores — Saturday noon, 4pm, 8pm, midnight CST + Sunday 6am/12:30pm/7:40pm + Monday
         // 6am/1am-Tue CST. A CFB slate's own window can span the whole week (its control-table row's
@@ -513,13 +516,13 @@ builder.Services.AddQuartz(q => {
         // stack (DemoDataSeeder's seeded users are always EmailConfirmed=true anyway, so it
         // would be a no-op there, but there's no reason to run it against an ephemeral stack).
         // Daily, not hourly: an hourly sweep woke the database every hour for a job that almost
-        // never has work. Run just before Dead Token Cleanup so both share one wake.
-        q.ScheduleCstCronJob<UnconfirmedAccountCleanupJob>("Unconfirmed Account Cleanup", "Daily: deletes accounts that never confirmed their email within 24h", "0 25 3 * * ?");
-        q.ScheduleCstCronJob<DeadTokenCleanupJob>("Dead Token Cleanup", "Deletes revoked/expired refresh tokens and revoked league invite links", "0 30 3 * * ?");
+        // never has work.
+        q.ScheduleCstCronJob<UnconfirmedAccountCleanupJob>("Unconfirmed Account Cleanup", "Daily: deletes accounts that never confirmed their email within 24h", "0 2 6 * * ?");
+        q.ScheduleCstCronJob<DeadTokenCleanupJob>("Dead Token Cleanup", "Deletes revoked/expired refresh tokens and revoked league invite links", "0 3 6 * * ?");
 
         // frizat-hfv: prod's control tables against ESPN's real schedule, after the 6am spread
         // scheduler passes. Fails (and alerts) when a game would land outside its round.
-        q.ScheduleCstCronJob<ScheduleCheckJob>("Schedule Check", "Daily: every upcoming postseason game on ESPN lands in exactly one control-table round", "0 30 6 * * ?");
+        q.ScheduleCstCronJob<ScheduleCheckJob>("Schedule Check", "Daily: every upcoming postseason game on ESPN lands in exactly one control-table round", "0 4 6 * * ?");
     }
 });
 

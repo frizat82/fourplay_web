@@ -3,7 +3,7 @@ import { mockCfbAuth, createCfbPick } from './helpers/cfbRoutes';
 
 // CFB counterpart to scores.spec.ts. Runs under a cfb.localhost baseURL so
 // useSportContext resolves the CFB adapter (see cfbRoutes.ts's mockCfbAuth).
-// gameStarted: true so shouldShowGamePicks() = true and badge counts are visible —
+// gameStarted: true so the game counts as started and badge counts are visible —
 // same reasoning as scores.spec.ts.
 test.use({ baseURL: 'http://cfb.localhost:5173' });
 

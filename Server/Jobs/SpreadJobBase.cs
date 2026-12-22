@@ -60,34 +60,47 @@ public abstract class SpreadJobBase<TWeek, TSpread>(
             if (SpreadLockGuard.ShouldSkip(period.LockUtc, Now.UtcDateTime, context)) return NotLockedYet(period);
 
             var week = await LoadWeekAsync(period);
-            var scoreboard = await FetchScoreboardAsync(week)
-                ?? throw new InvalidOperationException(
-                    $"{Name}: {EspnDayCache.Describe(espnRequests, "ESPN fetch failed entirely")} for {period.Label} (past lock time {period.LockUtc}) — no scoreboard data retrieved");
-            var events = scoreboard.Events ?? [];
-            var games = ScheduledGames(events, week);
-
-            // Keep whatever we got before deciding below whether the run failed.
-            var spreads = await PostOddsAsync(games);
-            var extras = await SaveExtrasAsync(events, week);
-
-            // frizat-4gn: this only runs once the week's odds should be up, and no in-scope week has
-            // zero games — so no spreads at all is never normal, whether ESPN listed no games or
-            // every odds fetch failed. Throwing is what fires the job-failure alert.
-            if (spreads.Count == 0) {
-                throw new InvalidOperationException(
-                    $"{Name}: {period.Label} has {games.Count} scheduled game(s) past lock time {period.LockUtc}, but zero spreads were saved");
+            var gamesMissing = true; // until proven otherwise: a run that fails needs another look most
+            try {
+                var (message, missing) = await PostWeekAsync(period, week, espnRequests);
+                gamesMissing = missing.Count > 0;
+                return message;
+            } finally {
+                if (gamesMissing) await MissingOddsJobs.QueueNextLookAsync(context, period.Sport);
             }
-
-            await NotifyAsync(period);
-            return $"Saved {spreads.Count} spreads{extras} for {period.Label}{StillMissing(await WithoutSpreadAsync(period, games))}";
         });
+    }
+
+    private async Task<(string Message, List<Game> Missing)> PostWeekAsync(Period period, TWeek week, EspnDayCache.FailureTracker espnRequests) {
+        var scoreboard = await FetchScoreboardAsync(week)
+            ?? throw new InvalidOperationException(
+                $"{Name}: {EspnDayCache.Describe(espnRequests, "ESPN fetch failed entirely")} for {period.Label} (past lock time {period.LockUtc}) — no scoreboard data retrieved");
+        var events = scoreboard.Events ?? [];
+        var games = ScheduledGames(events, week);
+
+        // Keep whatever we got before deciding below whether the run failed.
+        var spreads = await PostOddsAsync(games);
+        var extras = await SaveExtrasAsync(events, week);
+
+        // frizat-4gn: this only runs once the week's odds should be up, and no in-scope week has
+        // zero games — so no spreads at all is never normal, whether ESPN listed no games or
+        // every odds fetch failed. Throwing is what fires the job-failure alert.
+        if (spreads.Count == 0) {
+            throw new InvalidOperationException(
+                $"{Name}: {period.Label} has {games.Count} scheduled game(s) past lock time {period.LockUtc}, but zero spreads were saved");
+        }
+
+        await NotifyAsync(period);
+        var missing = await WithoutSpreadAsync(period, games);
+        return ($"Saved {spreads.Count} spreads{extras} for {period.Label}{StillMissing(missing)}", missing);
     }
 
     /// <summary>
     /// Fetches odds for only the games that still have no spread, and leaves every posted line
     /// alone — ESPN often has a few games' odds up later than the rest, and those couldn't be picked
-    /// all week. Runs often, so it reads the shared (cached) scoreboard, and ESPN being down or
-    /// still having no odds isn't a failure: failing would send an alert every hour.
+    /// all week. Queues the next look only while a game is still missing. It reads the shared (cached)
+    /// scoreboard, and ESPN being down or still having no odds isn't a failure: failing would send
+    /// an alert every hour.
     /// </summary>
     public Task FillMissingOddsAsync(IJobExecutionContext context) => RecordAsync(context, async () => {
         var period = await ResolvePeriodAsync();
@@ -103,7 +116,10 @@ public abstract class SpreadJobBase<TWeek, TSpread>(
         } catch (Exception ex) {
             Log.Warning(ex, "{Job}: ESPN fetch failed while looking for missing odds", Name);
         }
-        if (scoreboard?.Events is null) return $"Couldn't read ESPN's schedule for {period.Label}; will try again";
+        if (scoreboard?.Events is null) {
+            await MissingOddsJobs.QueueNextLookAsync(context, period.Sport);
+            return $"Couldn't read ESPN's schedule for {period.Label}; will try again";
+        }
 
         var missing = await WithoutSpreadAsync(period, ScheduledGames(scoreboard.Events, week));
         if (missing.Count == 0) return $"Every upcoming game in {period.Label} has a spread";
@@ -111,7 +127,9 @@ public abstract class SpreadJobBase<TWeek, TSpread>(
         var added = await PostOddsAsync(missing);
         // Only ever sends once a week, so this matters just when the scheduled run posted nothing.
         if (added.Count > 0) await NotifyAsync(period);
-        return $"Added {added.Count} late spreads for {period.Label}{StillMissing(missing.Where(g => !added.Contains(g.Row)))}";
+        var stillMissing = missing.Where(g => !added.Contains(g.Row)).ToList();
+        if (stillMissing.Count > 0) await MissingOddsJobs.QueueNextLookAsync(context, period.Sport);
+        return $"Added {added.Count} late spreads for {period.Label}{StillMissing(stillMissing)}";
     });
 
     /// <summary>The pickable games that haven't kicked off and have no spread stored.</summary>

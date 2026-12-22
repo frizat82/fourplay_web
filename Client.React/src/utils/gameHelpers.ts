@@ -1,5 +1,4 @@
-import type { Competition, Competitor, EspnScores, Event, TypeName, HomeAway, EspnRecordType } from '../types/espn';
-import { toLocalDisplay } from './time';
+import type { Competition, Competitor, TypeName, HomeAway, EspnRecordType } from '../types/espn';
 import type { PickType } from '../types/picks';
 import type { GameStatusValue, GameView } from '../services/sportAdapter';
 import type { GameSituation } from '../types/liveGame';
@@ -50,40 +49,11 @@ export function spreadLabel(spread: number): string {
 
 const STATUS_FINAL = 0;
 const STATUS_HALFTIME = 1;
-const STATUS_IN_PROGRESS = 2;
 const STATUS_SCHEDULED = 3;
 
 function isStatus(status: TypeName | string | number, code: number, text: string) {
   if (typeof status === 'number') return status === code;
   return status === text;
-}
-
-export function displayDetails(competition: Competition): string {
-  const status = competition.status.type.name;
-  if (isStatus(status, STATUS_SCHEDULED, 'status_scheduled')) {
-    return toLocalDisplay(competition.date, {
-      weekday: 'short',
-      hour: 'numeric',
-      minute: '2-digit',
-    });
-  }
-  if (isStatus(status, STATUS_HALFTIME, 'status_halftime')) return 'Half Time';
-  if (isStatus(status, STATUS_IN_PROGRESS, 'status_in_progress')) {
-    return `Q${competition.status.period} ${competition.status.displayClock}`;
-  }
-  if (isStatus(status, STATUS_FINAL, 'status_final')) return 'Final';
-  return '';
-}
-
-export function getCompetitionFromHomeAwayAbbr(home: string, away: string, scores: EspnScores) {
-  for (const scoreEvent of scores.events ?? []) {
-    for (const competition of scoreEvent.competitions) {
-      if (getHomeTeamAbbr(competition) === home && getAwayTeamAbbr(competition) === away) {
-        return competition;
-      }
-    }
-  }
-  throw new Error('Competition not found');
 }
 
 export function getAwayTeamAbbr(competition: Competition) {
@@ -137,10 +107,6 @@ export function getTeamRecord(competitor: Competitor) {
   return competitor.records?.find((r) => isRecordType(r.type, 'total'))?.summary;
 }
 
-export function getDownDistance(competition: Competition) {
-  return competition.situation?.downDistanceText;
-}
-
 export function isRedZone(competition: Competition) {
   return Boolean(competition.situation?.isRedZone);
 }
@@ -163,25 +129,8 @@ export function toGameStatus(competition: Competition): GameStatusValue {
   return isHalfTime(competition) ? 'halftime' : 'in_progress';
 }
 
-export function hasPossession(competition: Competition, teamAbbr: string) {
-  const possession = getPossessionTeamAbbr(competition);
-  return possession === teamAbbr;
-}
-
 export function isAfterKickoff(competition: Competition, now: Date = new Date()): boolean {
   return now >= new Date(competition.date);
-}
-
-export function shouldShowGamePicks(competition: Competition) {
-  return isGameStarted(competition) || isAfterKickoff(competition);
-}
-
-export function getScoreEvents(scores: EspnScores | null | undefined): Event[] {
-  return scores?.events ?? [];
-}
-
-export function getPickLabel(pickType: PickType) {
-  return pickType === 'Spread' ? 'Spread' : pickType;
 }
 
 // ─── Shared cover/over computation used by all sport adapters ────────────────

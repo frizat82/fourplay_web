@@ -1,6 +1,5 @@
 import { http } from './http';
 import type {
-  MessageResponseDto,
   NotificationPreferencesDto,
   PushDeviceCountDto,
   PushSubscriptionRequestDto,
@@ -37,9 +36,4 @@ export async function subscribeToPush(payload: PushSubscriptionRequestDto) {
 
 export async function unsubscribeFromPush(payload: UnsubscribeRequestDto) {
   await http.delete('/api/notifications/subscribe', { data: payload });
-}
-
-export async function sendTestPush() {
-  const { data } = await http.post<MessageResponseDto>('/api/notifications/test-push');
-  return data;
 }

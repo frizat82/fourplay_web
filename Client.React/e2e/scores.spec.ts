@@ -6,7 +6,7 @@ import { createPick } from '../src/test/fixtures';
  * Scores page e2e tests.
  *
  * Badge visibility requires games to have started (status_final) so that
- * shouldShowGamePicks() returns true, which makes getUserPicksCount() > 0
+ * the game counts as started, which makes getUserPicksCount() > 0
  * and the badge becomes visible. We use gameStarted: true for this suite.
  *
  * Over/Under badges only render during postseason games, so those tests
@@ -28,7 +28,7 @@ test.describe('Scores page (authenticated)', () => {
     createPick({ team: 'BUF', pick: 'Under',  userId: 'u5', userName: 'Eve' }),
   ];
 
-  // gameStarted: true so shouldShowGamePicks() = true and badge counts are visible
+  // gameStarted: true so the game counts as started and badge counts are visible
   const scoresOptions = { leaguePicks, gameStarted: true };
   // postseason variant for Over/Under badge tests — week must be a valid internal postseason
   // WeekId (19-22), not the regular-season default (frizat-3nv: WeekId is the only numbering

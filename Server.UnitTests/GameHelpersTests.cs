@@ -8,17 +8,6 @@ public class GameHelpersTests
     // Pick counts per round are no longer a GameHelpers rule: they're each control-table row's
     // RequiredPicks (frizat-d47), asserted against /pick-rules by PeriodRulesBackfillPostgresTests.
 
-    // ─── GetTeamLogo ──────────────────────────────────────────────────────────
-
-    [Theory]
-    [InlineData("BUF", "Icons/Teams/buf.png")]
-    [InlineData("DAL", "Icons/Teams/dal.png")]
-    [InlineData("SEA", "Icons/Teams/sea.png")]
-    public void GetTeamLogo_ReturnsCorrectPath(string abbreviation, string expected)
-    {
-        Assert.Equal(expected, GameHelpers.GetTeamLogo(abbreviation));
-    }
-
     // ─── AllGamesStarted ────────────────────────────────────────────────────────
     // frizat-8y6: reported live — a CFB slate with zero spreads released yet (the picking window
     // hasn't even opened) was shown on the leaderboard as a terminal loss (MissingPicks) for

@@ -16,8 +16,4 @@ public interface IJwtTokenService
     /// </summary>
     ClaimsPrincipal? ValidateToken(string token);
 
-    /// <summary>
-    /// Returns the TokenValidationParameters used by the service.
-    /// </summary>
-    TokenValidationParameters GetValidationParameters();
 }

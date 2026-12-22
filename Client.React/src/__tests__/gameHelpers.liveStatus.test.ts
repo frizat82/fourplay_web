@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { createCompetition } from '../test/fixtures';
-import { displayDetails, isGameOver, isGameStarted, isHalfTime } from '../utils/gameHelpers';
+import { isGameOver, isGameStarted, isHalfTime } from '../utils/gameHelpers';
 
 // frizat-703.5: before this file, STATUS_IN_PROGRESS/STATUS_HALFTIME wire-value parsing had zero
 // unit coverage anywhere — only a hand-crafted, internally-inconsistent e2e fixture exercised
@@ -26,14 +26,6 @@ describe('gameHelpers — live status parsing (real captured values)', () => {
     homeScore: 13,
     awayScore: 17,
     liveStatus: { name: 'status_in_progress', period: 3, displayClock: '9:47' },
-  });
-
-  it('displayDetails shows "Half Time" for a real halftime snapshot', () => {
-    expect(displayDetails(halftime)).toBe('Half Time');
-  });
-
-  it('displayDetails shows quarter + clock for a real in-progress snapshot', () => {
-    expect(displayDetails(inProgress)).toBe('Q3 9:47');
   });
 
   it('isGameStarted is true for both halftime and in-progress', () => {
