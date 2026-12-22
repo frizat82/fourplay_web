@@ -14,6 +14,7 @@ import { RulesContent } from './RulesPage';
 import DashboardStandings from '../components/DashboardStandings';
 import WeekWinCelebrationHost from '../components/WeekWinCelebrationHost';
 import PicksIsland from '../components/PicksIsland';
+import PushDeviceBanner from '../components/PushDeviceBanner';
 import OwnerCostSummary from '../components/OwnerCostSummary';
 import type { SportAdapter } from '../services/sportAdapter';
 import './home.css';
@@ -154,6 +155,7 @@ export default function HomePage({ adapter }: HomePageProps) {
                   column an item is assigned to. */}
               {isAuthed && adapter && (
                 <Stack spacing={2} sx={{ mt: 2, width: '100%' }}>
+                  <PushDeviceBanner />
                   <PicksIsland adapter={adapter} />
                   <DashboardStandings adapter={adapter} />
                 </Stack>

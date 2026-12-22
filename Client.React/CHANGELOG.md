@@ -5,6 +5,8 @@ Notable changes to IV League, most recent first. For admins — see the version 
 Format: `## ` release headings and single-line `- ` bullets only — no bold, links, or multi-line/nested bullets. The admin Changelog page renders this with a small hand-rolled parser (`parseChangelog.ts`), not a full Markdown engine; anything outside this subset renders as literal syntax instead of being formatted. A test guards this file against drifting outside the subset.
 
 ## 2026-12-20
+- Your Picks: tap a pick to open the Scores page on that game.
+- Home page: a new phone or reinstalled app now shows "Notifications aren't on for this device" with a Turn on button when your alerts still go to another device.
 - Your Picks: each pick's bubble now shows its line under the team name (e.g. DET +16.5, or ▲ 48.5 / ▼ 51 for Over/Under), with the win, loss or lock icon beside the team name.
 
 ## 2026-12-11

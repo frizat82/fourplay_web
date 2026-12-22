@@ -166,6 +166,49 @@ public class NotificationsControllerTests
 
     private static readonly VapidOptions Configured = new() { PublicKey = "pub", PrivateKey = "priv", Subject = "mailto:a@b.com" };
 
+    // ── Device count (drives the "notifications aren't on for this phone" banner) ──
+
+    [Fact]
+    public async Task GetDeviceCount_CountsOnlyTheCallersDevicesForTheRequestedSport()
+    {
+        _subscriptionService.GetForUserAsync("user-1").Returns(new List<PushSubscription>
+        {
+            new() { UserId = "user-1", Endpoint = "https://push.example/old-phone", Sport = LeagueType.Nfl },
+            new() { UserId = "user-1", Endpoint = "https://push.example/laptop", Sport = LeagueType.Nfl },
+            new() { UserId = "user-1", Endpoint = "https://push.example/cfb", Sport = LeagueType.Cfb },
+            // Saved before sport was tracked: the dispatcher never sends it a sport's push, so it
+            // isn't a device this sport's alerts reach.
+            new() { UserId = "user-1", Endpoint = "https://push.example/legacy", Sport = null },
+        });
+
+        var result = await BuildController("user-1").GetDeviceCount(LeagueType.Nfl);
+
+        var ok = Assert.IsType<OkObjectResult>(result.Result);
+        Assert.Equal(2, Assert.IsType<PushDeviceCountDto>(ok.Value).Count);
+        await _subscriptionService.Received(1).GetForUserAsync("user-1");
+        await _subscriptionService.DidNotReceive().GetForUserAsync(Arg.Is<string>(id => id != "user-1"));
+    }
+
+    [Fact]
+    public async Task GetDeviceCount_NoDevices_ReturnsZero()
+    {
+        _subscriptionService.GetForUserAsync("user-1").Returns([]);
+
+        var result = await BuildController("user-1").GetDeviceCount(LeagueType.Cfb);
+
+        var ok = Assert.IsType<OkObjectResult>(result.Result);
+        Assert.Equal(0, Assert.IsType<PushDeviceCountDto>(ok.Value).Count);
+    }
+
+    [Fact]
+    public async Task GetDeviceCount_UndefinedSport_IsRejected()
+    {
+        var result = await BuildController("user-1").GetDeviceCount((LeagueType)99);
+
+        Assert.IsType<BadRequestObjectResult>(result.Result);
+        await _subscriptionService.DidNotReceive().GetForUserAsync(Arg.Any<string>());
+    }
+
     [Fact]
     public async Task SendTestPush_WhenVapidNotConfigured_ReturnsDistinctMessage_AndNeverCallsSubscriptionLookup()
     {
